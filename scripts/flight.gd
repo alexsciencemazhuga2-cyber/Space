@@ -10,8 +10,8 @@ var _craft: Node3D
 var _camera: Camera3D
 var _velocity := Vector3.ZERO
 var _throttle := 0.0
-var _left_joy: VirtualJoystick
-var _right_joy: VirtualJoystick
+var _left_joy: TouchJoystick
+var _right_joy: TouchJoystick
 var _info_label: Label
 var _speed_label: Label
 var _alt_label: Label
@@ -110,13 +110,13 @@ func _build_ui() -> void:
 	buttons.add_child(_button("Верстак", func(): get_tree().change_scene_to_file("res://scenes/workshop.tscn")))
 	buttons.add_child(_button("Меню", func(): get_tree().change_scene_to_file("res://scenes/main_menu.tscn")))
 
-	_left_joy = VirtualJoystick.new()
+	_left_joy = TouchJoystick.new()
 	_left_joy.position = Vector2(30, 648 - 190)
 	_left_joy.size = Vector2(160, 160)
 	_left_joy.name = "LeftJoystick"
 	layer.add_child(_left_joy)
 
-	_right_joy = VirtualJoystick.new()
+	_right_joy = TouchJoystick.new()
 	_right_joy.position = Vector2(1152 - 190, 648 - 190)
 	_right_joy.size = Vector2(160, 160)
 	_right_joy.name = "RightJoystick"
@@ -150,8 +150,8 @@ func _process(delta: float) -> void:
 		return
 	_read_keyboard(delta)
 
-	var joy_left := _left_joy.value if _left_joy else Vector2.ZERO
-	var joy_right := _right_joy.value if _right_joy else Vector2.ZERO
+	var joy_left: Vector2 = _left_joy.value if _left_joy != null else Vector2.ZERO
+	var joy_right: Vector2 = _right_joy.value if _right_joy != null else Vector2.ZERO
 
 	# 6DoF: тангаж/рысканье левым джойстиком, крен правым.
 	_craft.rotate_object_local(Vector3.RIGHT, -joy_left.y * 1.2 * delta)

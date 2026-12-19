@@ -5,7 +5,7 @@ const SCRIPTS := [
 	"res://scripts/game_state.gd",
 	"res://scripts/mesh_factory.gd",
 	"res://scripts/scene_kit.gd",
-	"res://scripts/virtual_joystick.gd",
+	"res://scripts/touch_joystick.gd",
 	"res://scripts/main_menu.gd",
 	"res://scripts/flight.gd",
 	"res://scripts/planet_scene.gd",

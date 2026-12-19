@@ -1,4 +1,4 @@
-class_name VirtualJoystick
+class_name TouchJoystick
 extends Control
 ## Виртуальный джойстик для сенсорного управления (палец + мышь для десктопа).
 

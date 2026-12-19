@@ -31,7 +31,7 @@ scripts/
   game_state.gd          # Autoload: ресурсы, выживание, ракета, saves JSON, качество
   mesh_factory.gd        # процедурные модели: кубосфера, кольца, ракета, корабль, рельеф
   scene_kit.gd           # окружение космоса, Солнце, планета, туманности
-  virtual_joystick.gd    # сенсорный джойстик
+  touch_joystick.gd    # сенсорный джойстик
   main_menu.gd  flight.gd  planet_scene.gd  workshop.gd
 shaders/                 # атмосфера, поверхность, облака, кольца, звёзды, туманности
 tools/validate.gd        # headless-валидация ресурсов проекта

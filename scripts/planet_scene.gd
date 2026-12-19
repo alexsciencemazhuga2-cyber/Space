@@ -11,8 +11,8 @@ var _player: Node3D
 var _camera: Camera3D
 var _cam_yaw := 0.0
 var _cam_pitch := 0.35
-var _left_joy: VirtualJoystick
-var _right_joy: VirtualJoystick
+var _left_joy: TouchJoystick
+var _right_joy: TouchJoystick
 var _oxygen_bar: ProgressBar
 var _stats_label: Label
 var _message_label: Label
@@ -175,12 +175,12 @@ func _build_ui(data: Dictionary) -> void:
 	buttons.add_child(_button("Взлёт в космос (1 топливо)", _take_off))
 	buttons.add_child(_button("Меню", func(): get_tree().change_scene_to_file("res://scenes/main_menu.tscn")))
 
-	_left_joy = VirtualJoystick.new()
+	_left_joy = TouchJoystick.new()
 	_left_joy.position = Vector2(30, 648 - 190)
 	_left_joy.size = Vector2(160, 160)
 	layer.add_child(_left_joy)
 
-	_right_joy = VirtualJoystick.new()
+	_right_joy = TouchJoystick.new()
 	_right_joy.position = Vector2(1152 - 190, 648 - 190)
 	_right_joy.size = Vector2(160, 160)
 	layer.add_child(_right_joy)
@@ -216,7 +216,7 @@ func _process(delta: float) -> void:
 	if _game_over:
 		return
 
-	var move := _left_joy.value if _left_joy else Vector2.ZERO
+	var move: Vector2 = _left_joy.value if _left_joy != null else Vector2.ZERO
 	if Input.is_physical_key_pressed(KEY_W):
 		move.y -= 1.0
 	if Input.is_physical_key_pressed(KEY_S):
@@ -235,7 +235,7 @@ func _process(delta: float) -> void:
 	_player.position.z = clampf(_player.position.z, -TERRAIN_SIZE * 0.45, TERRAIN_SIZE * 0.45)
 	_player.position.y = _height(_player.position.x, _player.position.z) + 1.0
 
-	var cam_move := _right_joy.value if _right_joy else Vector2.ZERO
+	var cam_move: Vector2 = _right_joy.value if _right_joy != null else Vector2.ZERO
 	_cam_yaw -= cam_move.x * delta * 1.5
 	_cam_pitch = clampf(_cam_pitch + cam_move.y * delta, -0.2, 1.2)
 	_update_camera()
