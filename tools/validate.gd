@@ -1,0 +1,61 @@
+extends SceneTree
+## Headless-валидация: загружает все скрипты, сцены и шейдеры проекта.
+
+const SCRIPTS := [
+	"res://scripts/game_state.gd",
+	"res://scripts/mesh_factory.gd",
+	"res://scripts/scene_kit.gd",
+	"res://scripts/virtual_joystick.gd",
+	"res://scripts/main_menu.gd",
+	"res://scripts/flight.gd",
+	"res://scripts/planet_scene.gd",
+	"res://scripts/workshop.gd",
+]
+const SCENES := [
+	"res://scenes/main_menu.tscn",
+	"res://scenes/flight.tscn",
+	"res://scenes/planet.tscn",
+	"res://scenes/workshop.tscn",
+]
+const SHADERS := [
+	"res://shaders/atmosphere.gdshader",
+	"res://shaders/planet_surface.gdshader",
+	"res://shaders/clouds.gdshader",
+	"res://shaders/rings.gdshader",
+	"res://shaders/starfield.gdshader",
+	"res://shaders/nebula.gdshader",
+]
+
+
+func _init() -> void:
+	var failed := 0
+	for p in SCRIPTS:
+		var s = load(p)
+		if s == null:
+			printerr("FAILED script: ", p)
+			failed += 1
+		else:
+			print("OK script: ", p)
+	for p in SCENES:
+		var s = load(p)
+		if s == null:
+			printerr("FAILED scene: ", p)
+			failed += 1
+		else:
+			print("OK scene: ", p)
+	for p in SHADERS:
+		var s = load(p)
+		if s == null:
+			printerr("FAILED shader: ", p)
+			failed += 1
+		else:
+			print("OK shader: ", p)
+	# Проверка процедурной геометрии.
+	var sphere := MeshFactory.cube_sphere(10.0, 8)
+	print("cube_sphere surfaces: ", sphere.get_surface_count())
+	var rocket := MeshFactory.make_rocket(["engine", "tank", "capsule", "fins"])
+	print("rocket children: ", rocket.get_child_count())
+	var terrain_data := MeshFactory.terrain(100.0, 8, 10.0, 42)
+	print("terrain surfaces: ", terrain_data[0].get_surface_count())
+	print("VALIDATION_FAILED=", failed)
+	quit(1 if failed > 0 else 0)
