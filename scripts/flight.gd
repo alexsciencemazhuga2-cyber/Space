@@ -38,7 +38,7 @@ func _ready() -> void:
 	var data := Game.planet()
 	_planet_radius = BASE_RADIUS * float(data["radius"])
 	_mu = G_EARTH * float(data["gravity"]) * _planet_radius * _planet_radius
-	_has_rocket = not Game.rocket_design["stages"].is_empty()
+	_has_rocket = Game.launch_mode == "launch" and not Game.rocket_design["stages"].is_empty()
 	if _has_rocket:
 		_stage = 0
 		_fuel_kg = RocketFactory.stage_fuel(Game.rocket_design["stages"][0])
@@ -77,7 +77,7 @@ func _build_craft() -> void:
 		_craft.add_child(model)
 		_build_engine_fx()
 	else:
-		_craft = MeshFactory.make_ship()
+		_craft = MeshFactory.make_spaceship()
 	add_child(_craft)
 
 
@@ -96,7 +96,7 @@ func _build_engine_fx() -> void:
 	mat.emission = Color(1.0, 0.55, 0.15)
 	mat.emission_energy_multiplier = 5.0
 	_flame.material_override = mat
-	_flame.position = Vector3(0, 0, 1.6)
+	_flame.position = Vector3(0, 0, 1.6 if _has_rocket else 4.2)
 	_craft.add_child(_flame)
 
 	_smoke = CPUParticles3D.new()
@@ -110,7 +110,7 @@ func _build_engine_fx() -> void:
 	_smoke.scale_amount_min = 0.6
 	_smoke.scale_amount_max = 2.2
 	_smoke.color = Color(0.75, 0.75, 0.78, 0.45)
-	_smoke.position = Vector3(0, 0, 1.0)
+	_smoke.position = Vector3(0, 0, 1.0 if _has_rocket else 4.0)
 	var quad := QuadMesh.new()
 	quad.size = Vector2(1, 1)
 	var smoke_mat := StandardMaterial3D.new()
@@ -164,9 +164,17 @@ func _build_ui() -> void:
 	buttons.add_theme_constant_override("separation", 10)
 	layer.add_child(buttons)
 	buttons.add_child(_button("Скан", _scan))
+	buttons.add_child(_button("Посадка", _on_land_pressed))
 	buttons.add_child(_button("Стадия", _stage_up))
-	buttons.add_child(_button("Верстак", func(): get_tree().change_scene_to_file("res://scenes/workshop.tscn")))
-	buttons.add_child(_button("Меню", func(): get_tree().change_scene_to_file("res://scenes/main_menu.tscn")))
+
+	var nav := HBoxContainer.new()
+	nav.position = Vector2(16, 218)
+	nav.add_theme_constant_override("separation", 10)
+	layer.add_child(nav)
+	nav.add_child(_button("Солнечная система", _on_solar))
+	nav.add_child(_button("Глубокий космос", _on_deep))
+	nav.add_child(_button("Верстак", func(): get_tree().change_scene_to_file("res://scenes/workshop.tscn")))
+	nav.add_child(_button("Меню", func(): get_tree().change_scene_to_file("res://scenes/main_menu.tscn")))
 
 	_left_joy = TouchJoystick.new()
 	_left_joy.position = Vector2(30, 648 - 190)
@@ -267,7 +275,7 @@ func _process(delta: float) -> void:
 			_throttle = 0.0
 	else:
 		mass = 1000.0
-		thrust = _throttle * 30.0 * mass
+		thrust = _throttle * 40.0 * mass
 
 	var accel := gravity + thrust_dir * (thrust / mass)
 	_velocity += accel * delta
@@ -360,7 +368,7 @@ func _update_hud(altitude: float, speed: float) -> void:
 		_rocket_label.text = "%s   Топливо: %d кг   Масса: %.1f т   ΔV остаток: %d м/с" % [
 			stage_text, int(_fuel_kg), _current_mass() / 1000.0, int(_remaining_delta_v())]
 	else:
-		_rocket_label.text = ""
+		_rocket_label.text = "Космический корабль · открытый космос"
 
 
 func _read_keyboard(delta: float) -> void:
@@ -391,6 +399,25 @@ func _read_keyboard(delta: float) -> void:
 		_scan()
 	if Input.is_physical_key_pressed(KEY_X):
 		_stage_up()
+
+
+func _on_land_pressed() -> void:
+	if not UniverseData.is_landable(Game.planet()):
+		_message("Газовый гигант — посадка невозможна.")
+		return
+	var altitude := _craft.position.length() - _planet_radius
+	if altitude > _planet_radius * 0.5:
+		_message("Подлетите ближе к планете для посадки.")
+		return
+	_land()
+
+
+func _on_solar() -> void:
+	get_tree().change_scene_to_file("res://scenes/solar.tscn")
+
+
+func _on_deep() -> void:
+	get_tree().change_scene_to_file("res://scenes/galaxy.tscn")
 
 
 func _stage_up() -> void:

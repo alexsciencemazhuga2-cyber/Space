@@ -15,6 +15,7 @@ const SCRIPTS := [
 	"res://scripts/galaxy_map.gd",
 	"res://scripts/system_map.gd",
 	"res://scripts/terrain_chunks.gd",
+	"res://scripts/solar_system.gd",
 ]
 const SCENES := [
 	"res://scenes/main_menu.tscn",
@@ -23,6 +24,7 @@ const SCENES := [
 	"res://scenes/workshop.tscn",
 	"res://scenes/galaxy.tscn",
 	"res://scenes/system.tscn",
+	"res://scenes/solar.tscn",
 ]
 const SHADERS := [
 	"res://shaders/atmosphere.gdshader",

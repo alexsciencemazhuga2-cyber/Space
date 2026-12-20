@@ -428,6 +428,44 @@ static func make_rocket(modules: Array) -> Node3D:
 	return root
 
 
+## Космический корабль в стиле Interstellar: удлинённый корпус,
+## блок двигателей, радиаторы, иллюминатор. Нос направлен в -Z.
+static func make_spaceship() -> Node3D:
+	var root := Node3D.new()
+	root.name = "Spaceship"
+	var hull_mat := material(Color(0.62, 0.64, 0.7), 0.7, 0.3)
+	var dark_mat := material(Color(0.2, 0.21, 0.24), 0.8, 0.3)
+	var radiator_mat := material(Color(0.25, 0.3, 0.4), 0.6, 0.4)
+
+	var hull := _mesh_instance(cylinder(0.6, 6.0, 24), hull_mat, "Hull")
+	hull.rotation_degrees.x = 90.0
+	root.add_child(hull)
+
+	var nose := _mesh_instance(cone(0.6, 1.5, 24), hull_mat, "Nose")
+	nose.rotation_degrees.x = -90.0
+	nose.position = Vector3(0, 0, -3.75)
+	root.add_child(nose)
+
+	for x in [-0.35, 0.0, 0.35]:
+		var bell := _mesh_instance(cone(0.28, 1.0, 16), dark_mat, "EngineBell")
+		bell.rotation_degrees.x = -90.0
+		bell.position = Vector3(x, 0, 3.5)
+		root.add_child(bell)
+
+	for side in [-1.0, 1.0]:
+		var radiator := _mesh_instance(box(Vector3(0.05, 1.5, 2.5)), radiator_mat, "Radiator")
+		radiator.position = Vector3(side * 1.2, 0, 1.0)
+		root.add_child(radiator)
+		var strut := _mesh_instance(box(Vector3(0.6, 0.08, 0.08)), dark_mat, "Strut")
+		strut.position = Vector3(side * 0.85, 0, 1.0)
+		root.add_child(strut)
+
+	var cockpit := _mesh_instance(box(Vector3(0.5, 0.25, 0.4)), emissive_material(Color(0.4, 0.7, 1.0), 2.0), "Cockpit")
+	cockpit.position = Vector3(0, 0.5, -2.4)
+	root.add_child(cockpit)
+	return root
+
+
 static func make_tree(seed_value: int) -> Node3D:
 	var root := Node3D.new()
 	var rng := RandomNumberGenerator.new()

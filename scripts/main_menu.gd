@@ -58,6 +58,7 @@ func _build_ui() -> void:
 	_update_resources()
 
 	menu.add_child(_button("Полёт в космос", func(): get_tree().change_scene_to_file("res://scenes/flight.tscn")))
+	menu.add_child(_button("Солнечная система (полёт)", func(): get_tree().change_scene_to_file("res://scenes/solar.tscn")))
 	menu.add_child(_button("Единая система (все планеты)", func(): get_tree().change_scene_to_file("res://scenes/system.tscn")))
 	menu.add_child(_button("Карта вселенной (NASA)", func(): get_tree().change_scene_to_file("res://scenes/galaxy.tscn")))
 	menu.add_child(_button("Планета: бесшовный мир", func(): get_tree().change_scene_to_file("res://scenes/planet.tscn")))
