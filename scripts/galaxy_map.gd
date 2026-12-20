@@ -5,8 +5,11 @@ extends Node3D
 
 var _camera_rig: Node3D
 var _planet_box: VBoxContainer
+var _star_box: VBoxContainer
+var _search: LineEdit
 var _info_label: Label
 var _selected_star := "sun"
+var _sorted_stars: Array = []
 
 
 func _ready() -> void:
@@ -27,12 +30,21 @@ func _ready() -> void:
 	_camera_rig.add_child(camera)
 	_camera_rig.look_at_from_position(Vector3(0, 230, 340), Vector3.ZERO, Vector3.UP)
 
+	_sorted_stars = UniverseData.all_stars()
+	_sorted_stars.sort_custom(func(a, b): return _star_key(a) < _star_key(b))
 	_build_ui()
 	_select_star("sun")
 
 
 func _process(delta: float) -> void:
 	_camera_rig.rotate_y(delta * 0.01)
+
+
+func _star_key(star: Dictionary) -> float:
+	if star["id"] == "sun":
+		return -1.0
+	var ly := float(star["ly"])
+	return ly if ly > 0.0 else 1.0e12
 
 
 func _build_milky_way() -> void:
@@ -153,13 +165,19 @@ func _build_ui() -> void:
 	panel.add_child(_info_label)
 
 	var star_title := Label.new()
-	star_title.text = "Звёздные системы:"
+	star_title.text = "Звёздные системы (полный каталог NASA):"
 	panel.add_child(star_title)
-	for star in UniverseData.STARS:
-		var b := Button.new()
-		b.text = "%s (%.1f св. лет)" % [star["name"], float(star["ly"])]
-		b.pressed.connect(_select_star.bind(star["id"]))
-		panel.add_child(b)
+	_search = LineEdit.new()
+	_search.placeholder_text = "Поиск звезды по названию…"
+	_search.text_changed.connect(_on_search)
+	panel.add_child(_search)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(330, 330)
+	panel.add_child(scroll)
+	_star_box = VBoxContainer.new()
+	_star_box.custom_minimum_size = Vector2(310, 0)
+	scroll.add_child(_star_box)
+	_refresh_star_list()
 
 	panel.add_child(_button("Меню", func(): get_tree().change_scene_to_file("res://scenes/main_menu.tscn")))
 
@@ -177,11 +195,38 @@ func _button(text: String, action: Callable) -> Button:
 	return b
 
 
+func _on_search(_new_text: String) -> void:
+	_refresh_star_list()
+
+
+func _refresh_star_list() -> void:
+	for c in _star_box.get_children():
+		c.queue_free()
+	var query := _search.text.strip_edges().to_lower()
+	var shown := 0
+	for star in _sorted_stars:
+		if shown >= 60:
+			break
+		var ly := float(star["ly"])
+		if query.is_empty():
+			if ly <= 0.0 and star["id"] != "sun":
+				continue  # без расстояния: ближайшие, остальные — поиском
+		elif not star["name"].to_lower().contains(query):
+			continue
+		var b := Button.new()
+		var dist: String = ("%.1f св. лет" % ly) if ly > 0.0 else "расстояние н/д"
+		b.text = "%s · %s" % [star["name"], dist]
+		b.pressed.connect(_select_star.bind(star["id"]))
+		_star_box.add_child(b)
+		shown += 1
+
+
 func _select_star(star_id: String) -> void:
 	_selected_star = star_id
 	var star := UniverseData.star_by_id(star_id)
-	_info_label.text = "%s\n%s · %.1f св. лет · T=%.0f K · R=%.2f R☉" % [
-		star["name"], star["type"], float(star["ly"]), float(star["temp_k"]), float(star["radius_sun"])]
+	var dist: String = ("%.1f св. лет" % float(star["ly"])) if float(star["ly"]) > 0.0 else "расстояние н/д"
+	_info_label.text = "%s\n%s · %s · T=%.0f K · R=%.2f R☉" % [
+		star["name"], star["type"], dist, float(star["temp_k"]), float(star["radius_sun"])]
 	for c in _planet_box.get_children():
 		c.queue_free()
 	var title := Label.new()

@@ -131,19 +131,77 @@ const PLANETS := [
 ]
 
 
-static func star_by_id(id: String) -> Dictionary:
+## Полный каталог: базовые планеты + все экзопланеты NASA (data/exoplanets.json).
+## Индексы базовых планет не меняются, экзопланеты идут после них.
+static var _loaded := false
+static var _all_planets: Array = []
+static var _all_stars: Array = []
+static var _star_map: Dictionary = {}
+static var _planets_by_star: Dictionary = {}
+
+
+static func _color_from(v, fallback: Color) -> Color:
+	if typeof(v) == TYPE_ARRAY and v.size() >= 3:
+		return Color(float(v[0]), float(v[1]), float(v[2]))
+	return fallback
+
+
+static func _ensure_loaded() -> void:
+	if _loaded:
+		return
+	_loaded = true
+	_all_planets.append_array(PLANETS)
+	for i in range(PLANETS.size()):
+		var sid: String = PLANETS[i]["star"]
+		if not _planets_by_star.has(sid):
+			_planets_by_star[sid] = []
+		_planets_by_star[sid].append(i)
 	for s in STARS:
-		if s["id"] == id:
-			return s
+		_star_map[s["id"]] = s
+		_all_stars.append(s)
+	if not FileAccess.file_exists("res://data/exoplanets.json"):
+		return
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string("res://data/exoplanets.json"))
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return
+	for s in parsed.get("stars", []):
+		var ns: Dictionary = s.duplicate()
+		ns["color"] = _color_from(s.get("color"), Color(1, 0.9, 0.8))
+		_star_map[ns["id"]] = ns
+		_all_stars.append(ns)
+	for p in parsed.get("planets", []):
+		var np: Dictionary = p.duplicate()
+		for key in ["color", "band_a", "band_b", "band_c"]:
+			if np.has(key):
+				np[key] = _color_from(np[key], Color(0.5, 0.5, 0.5))
+		var idx := _all_planets.size()
+		_all_planets.append(np)
+		var sid: String = np["star"]
+		if not _planets_by_star.has(sid):
+			_planets_by_star[sid] = []
+		_planets_by_star[sid].append(idx)
+
+
+static func planets() -> Array:
+	_ensure_loaded()
+	return _all_planets
+
+
+static func all_stars() -> Array:
+	_ensure_loaded()
+	return _all_stars
+
+
+static func star_by_id(id: String) -> Dictionary:
+	_ensure_loaded()
+	if _star_map.has(id):
+		return _star_map[id]
 	return STARS[0]
 
 
 static func planets_of_star(star_id: String) -> Array:
-	var result: Array = []
-	for i in range(PLANETS.size()):
-		if PLANETS[i]["star"] == star_id:
-			result.append(i)
-	return result
+	_ensure_loaded()
+	return _planets_by_star.get(star_id, [])
 
 
 static func is_landable(p: Dictionary) -> bool:

@@ -25,6 +25,7 @@ var _message_time := 0.0
 var _resources: Array = []
 var _game_over := false
 var _gravity := 9.8
+var _has_ocean := false
 
 
 func _ready() -> void:
@@ -125,7 +126,24 @@ func _build_environment(data: Dictionary) -> void:
 
 
 func _build_terrain(seed_value: int) -> void:
-	var result := MeshFactory.terrain(TERRAIN_SIZE, 48, TERRAIN_HEIGHT, seed_value)
+	var data := Game.planet()
+	var base: Color = data["color"]
+	var sea := float(data.get("sea", -1.0))
+	_has_ocean = sea >= 0.0 and float(data["pressure"]) > 0.05
+	var palette := {
+		"has_ocean": _has_ocean,
+		"ocean_deep": Color(base.r * 0.25, base.g * 0.3, base.b * 0.6),
+		"ocean_shallow": Color(base.r * 0.4, base.g * 0.5, base.b * 0.8),
+		"land_low": base.darkened(0.25),
+		"land_high": base.darkened(0.45),
+		"mountain": base.lightened(0.25),
+	}
+	if data["type"] == "lava":
+		palette["land_low"] = Color(0.15, 0.05, 0.02)
+		palette["land_high"] = Color(0.5, 0.15, 0.05)
+		palette["mountain"] = Color(1.0, 0.5, 0.1)
+	var segments: int = [32, 48, 64][Game.quality]
+	var result := MeshFactory.terrain(TERRAIN_SIZE, segments, TERRAIN_HEIGHT, seed_value, palette)
 	var mesh: ArrayMesh = result[0]
 	_noise = result[1]
 	var mi := MeshInstance3D.new()
@@ -135,6 +153,21 @@ func _build_terrain(seed_value: int) -> void:
 	mat.roughness = 1.0
 	mi.material_override = mat
 	add_child(mi)
+
+	if _has_ocean:
+		var water := MeshInstance3D.new()
+		var plane := PlaneMesh.new()
+		plane.size = Vector2(TERRAIN_SIZE * 1.1, TERRAIN_SIZE * 1.1)
+		water.mesh = plane
+		var water_mat := StandardMaterial3D.new()
+		var shallow: Color = palette["ocean_shallow"]
+		water_mat.albedo_color = Color(shallow, 0.78)
+		water_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		water_mat.roughness = 0.15
+		water_mat.metallic = 0.4
+		water.material_override = water_mat
+		water.position.y = 0.0
+		add_child(water)
 
 
 func _build_player() -> void:
@@ -153,29 +186,45 @@ func _build_player() -> void:
 	_update_camera()
 
 
+func _rock_node(rng: RandomNumberGenerator, min_r: float, max_r: float, color: Color) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = MeshFactory.rock(rng.randf_range(min_r, max_r), rng.randi())
+	mi.material_override = MeshFactory.material(color, 0.4, 0.7)
+	return mi
+
+
 func _build_scatter(seed_value: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value * 7 + 3
 	var data := Game.planet()
-	var fertile: bool = float(data["temp_c"]) > -40.0 and float(data["pressure"]) > 0.5 and data["type"] == "rock"
-	for i in range(46):
+	var temp := float(data["temp_c"])
+	var lava: bool = data["type"] == "lava"
+	var cold: bool = temp < -80.0
+	var fertile: bool = temp >= -40.0 and temp <= 60.0 and float(data["pressure"]) > 0.5 and data["type"] == "rock"
+	for i in range(80):
 		var kind := "metal"
 		var node: Node3D
 		var roll := rng.randf()
-		if roll < 0.45:
-			node = MeshInstance3D.new()
-			(node as MeshInstance3D).mesh = MeshFactory.rock(rng.randf_range(0.6, 1.8), rng.randi())
-			(node as MeshInstance3D).material_override = MeshFactory.material(Color(0.45, 0.42, 0.4), 0.6, 0.6)
-		elif roll < 0.75:
+		if lava:
+			if roll < 0.65:
+				node = _rock_node(rng, 0.6, 1.8, Color(0.2, 0.1, 0.08))
+			else:
+				kind = "crystal"
+				node = MeshFactory.make_crystal(rng.randi(), Color(1.0, 0.5, 0.1))
+		elif cold:
+			if roll < 0.65:
+				node = _rock_node(rng, 0.6, 1.8, Color(0.85, 0.9, 1.0))
+			else:
+				kind = "crystal"
+				node = MeshFactory.make_crystal(rng.randi())
+		elif fertile and roll < 0.4:
+			kind = "tree"
+			node = MeshFactory.make_tree(rng.randi())
+		elif roll < 0.65:
+			node = _rock_node(rng, 0.6, 1.8, Color(0.45, 0.42, 0.4))
+		else:
 			kind = "crystal"
 			node = MeshFactory.make_crystal(rng.randi())
-		elif fertile:
-			kind = "tree"
-			node = MeshFactory.make_tree(rng.randf_range(0, 100000))
-		else:
-			node = MeshInstance3D.new()
-			(node as MeshInstance3D).mesh = MeshFactory.rock(rng.randf_range(0.5, 1.2), rng.randi())
-			(node as MeshInstance3D).material_override = MeshFactory.material(Color(0.5, 0.45, 0.4), 0.2, 0.9)
 		var angle := rng.randf_range(0, TAU)
 		var dist := rng.randf_range(15.0, 520.0)
 		var x := cos(angle) * dist
@@ -308,6 +357,8 @@ func _process(delta: float) -> void:
 	_vy -= _gravity * delta
 	_player.position.y += _vy * delta
 	var ground := _height(_player.position.x, _player.position.z) + 1.0
+	if _has_ocean:
+		ground = maxf(ground, 0.4)  # arcade: ходьба по поверхности воды
 	if _player.position.y <= ground:
 		_player.position.y = ground
 		_vy = 0.0

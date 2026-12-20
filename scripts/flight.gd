@@ -57,7 +57,10 @@ func _ready() -> void:
 	add_child(star)
 	add_child(SceneKit.nebula_field(8, 1500.0, 4000.0))
 
-	_planet_node = SceneKit.planet_node(data, _planet_radius, [24, 48, 64][Game.quality], SceneKit.sun_direction(_sun))
+	var seg_base: int = [24, 48, 64][Game.quality]
+	if UniverseData.is_landable(data):
+		seg_base = mini(96, int(seg_base * 1.5))  # посадочные миры — детальнее
+	_planet_node = SceneKit.planet_node(data, _planet_radius, seg_base, SceneKit.sun_direction(_sun))
 	add_child(_planet_node)
 
 	_build_craft()
@@ -343,7 +346,8 @@ func _update_fx(delta: float) -> void:
 func _update_hud(altitude: float, speed: float) -> void:
 	var data := Game.planet()
 	var star := Game.star()
-	_info_label.text = "%s · %s · звезда %s (%.1f св. лет)" % [data["name"], data["type"], star["name"], star["ly"]]
+	var dist: String = ("%.1f св. лет" % float(star["ly"])) if float(star["ly"]) > 0.0 else "расстояние н/д"
+	_info_label.text = "%s · %s · звезда %s (%s)" % [data["name"], data["type"], star["name"], dist]
 	_speed_label.text = "Скорость: %d м/с" % int(speed)
 	if altitude >= 1000.0:
 		_alt_label.text = "Высота: %d км   g: %.2f g   T: %.0f°C" % [int(altitude / 1000.0), float(data["gravity"]), float(data["temp_c"])]

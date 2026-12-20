@@ -40,7 +40,10 @@ func _ready() -> void:
 
 
 func planet() -> Dictionary:
-	return UniverseData.PLANETS[current_planet]
+	var all := UniverseData.planets()
+	if current_planet < 0 or current_planet >= all.size():
+		current_planet = 2
+	return all[current_planet]
 
 
 func star() -> Dictionary:
@@ -70,7 +73,7 @@ func apply_planet_environment() -> void:
 
 
 func is_breathable() -> bool:
-	return float(planet()["pressure"]) >= 0.8 and planet()["type"] == "rock" and current_planet == 2
+	return planet()["id"] == "earth"
 
 
 func oxygen_drain_per_sec() -> float:
@@ -165,7 +168,7 @@ func load_game() -> void:
 	current_star = str(parsed.get("current_star", current_star))
 	current_planet = int(parsed.get("current_planet", current_planet))
 	quality = int(parsed.get("quality", quality))
-	if current_planet < 0 or current_planet >= UniverseData.PLANETS.size():
+	if current_planet < 0 or current_planet >= UniverseData.planets().size():
 		current_planet = 2
 	var design = parsed.get("rocket_design", null)
 	if typeof(design) == TYPE_DICTIONARY and design.has("stages") and not design["stages"].is_empty():

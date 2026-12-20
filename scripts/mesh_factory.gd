@@ -235,8 +235,9 @@ static func rock(radius: float, seed_value: int) -> ArrayMesh:
 	return out
 
 
-## Рельеф с вершинными цветами биома. Возвращает [ArrayMesh, FastNoiseLite].
-static func terrain(size: float, segments: int, height_scale: float, seed_value: int) -> Array:
+## Рельеф с вершинными цветами биома (палитра по данным планеты).
+## Возвращает [ArrayMesh, FastNoiseLite].
+static func terrain(size: float, segments: int, height_scale: float, seed_value: int, palette: Dictionary = {}) -> Array:
 	var noise := FastNoiseLite.new()
 	noise.seed = seed_value
 	noise.frequency = 0.004
@@ -250,28 +251,36 @@ static func terrain(size: float, segments: int, height_scale: float, seed_value:
 			var z0 := -size * 0.5 + j * step
 			var x1 := x0 + step
 			var z1 := z0 + step
-			_terrain_vertex(st, noise, Vector3(x0, 0, z0), height_scale)
-			_terrain_vertex(st, noise, Vector3(x0, 0, z1), height_scale)
-			_terrain_vertex(st, noise, Vector3(x1, 0, z1), height_scale)
-			_terrain_vertex(st, noise, Vector3(x0, 0, z0), height_scale)
-			_terrain_vertex(st, noise, Vector3(x1, 0, z1), height_scale)
-			_terrain_vertex(st, noise, Vector3(x1, 0, z0), height_scale)
+			_terrain_vertex(st, noise, Vector3(x0, 0, z0), height_scale, palette)
+			_terrain_vertex(st, noise, Vector3(x0, 0, z1), height_scale, palette)
+			_terrain_vertex(st, noise, Vector3(x1, 0, z1), height_scale, palette)
+			_terrain_vertex(st, noise, Vector3(x0, 0, z0), height_scale, palette)
+			_terrain_vertex(st, noise, Vector3(x1, 0, z1), height_scale, palette)
+			_terrain_vertex(st, noise, Vector3(x1, 0, z0), height_scale, palette)
 	var mesh := st.commit()
 	return [mesh, noise]
 
 
-static func _terrain_vertex(st: SurfaceTool, noise: FastNoiseLite, p: Vector3, height_scale: float) -> void:
+static func _terrain_vertex(st: SurfaceTool, noise: FastNoiseLite, p: Vector3, height_scale: float, palette: Dictionary) -> void:
 	var h := noise.get_noise_2d(p.x, p.z) * height_scale
 	p.y = h
 	st.set_normal(Vector3.UP)
 	st.set_uv(Vector2(p.x * 0.01, p.z * 0.01))
-	var c := Color(0.35, 0.45, 0.25)
-	if h < -height_scale * 0.15:
-		c = Color(0.1, 0.25, 0.5)
+	var has_ocean: bool = palette.get("has_ocean", true)
+	var ocean_deep: Color = palette.get("ocean_deep", Color(0.1, 0.25, 0.5))
+	var ocean_shallow: Color = palette.get("ocean_shallow", Color(0.1, 0.4, 0.6))
+	var land_low: Color = palette.get("land_low", Color(0.35, 0.45, 0.25))
+	var land_high: Color = palette.get("land_high", Color(0.5, 0.45, 0.4))
+	var mountain: Color = palette.get("mountain", Color(0.75, 0.75, 0.78))
+	var c: Color
+	if has_ocean and h < 0.0:
+		c = ocean_shallow if h > -height_scale * 0.25 else ocean_deep
 	elif h > height_scale * 0.45:
-		c = Color(0.75, 0.75, 0.78)
-	elif h > height_scale * 0.25:
-		c = Color(0.5, 0.45, 0.4)
+		c = mountain
+	elif h > height_scale * 0.2:
+		c = land_high
+	else:
+		c = land_low
 	st.set_color(c)
 	st.add_vertex(p)
 
@@ -382,12 +391,12 @@ static func make_tree(seed_value: int) -> Node3D:
 	return root
 
 
-static func make_crystal(seed_value: int) -> Node3D:
+static func make_crystal(seed_value: int, color := Color(0.4, 0.9, 1.0)) -> Node3D:
 	var root := Node3D.new()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	for i in range(3):
-		var c := _mesh_instance(cone(0.25, rng.randf_range(0.8, 1.6), 5), emissive_material(Color(0.4, 0.9, 1.0), 2.5), "Crystal")
+		var c := _mesh_instance(cone(0.25, rng.randf_range(0.8, 1.6), 5), emissive_material(color, 2.5), "Crystal")
 		c.position = Vector3(rng.randf_range(-0.4, 0.4), 0.5, rng.randf_range(-0.4, 0.4))
 		c.rotation_degrees = Vector3(rng.randf_range(-20, 20), rng.randf_range(0, 360), rng.randf_range(-20, 20))
 		root.add_child(c)

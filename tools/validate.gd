@@ -62,6 +62,6 @@ func _init() -> void:
 	print("delta-v: ", RocketFactory.total_delta_v(design), " TWR: ", RocketFactory.liftoff_twr(design))
 	var terrain_data := MeshFactory.terrain(100.0, 8, 10.0, 42)
 	print("terrain surfaces: ", terrain_data[0].get_surface_count())
-	print("planets in catalog: ", UniverseData.PLANETS.size())
+	print("planets in catalog: ", UniverseData.planets().size())
 	print("VALIDATION_FAILED=", failed)
 	quit(1 if failed > 0 else 0)

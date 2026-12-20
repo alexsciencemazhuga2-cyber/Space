@@ -8,6 +8,7 @@ var _resources_label: Label
 var _quality_button: Button
 var _planet_picker: OptionButton
 var _planet_info: Label
+var _picker_ids: Array = []
 
 
 func _ready() -> void:
@@ -72,14 +73,21 @@ func _build_ui() -> void:
 	menu.add_child(_button("Верстак ракеты (SFS)", func(): get_tree().change_scene_to_file("res://scenes/workshop.tscn")))
 
 	var picker_title := Label.new()
-	picker_title.text = "Цель полёта (реальные данные):"
+	picker_title.text = "Цель полёта (избранное; полный каталог NASA — в карте вселенной):"
 	menu.add_child(picker_title)
 	_planet_picker = OptionButton.new()
 	_planet_picker.custom_minimum_size = Vector2(400, 0)
+	var all_planets := UniverseData.planets()
 	for i in range(UniverseData.PLANETS.size()):
-		var p: Dictionary = UniverseData.PLANETS[i]
-		_planet_picker.add_item("%s · %s" % [UniverseData.star_by_id(p["star"])["name"], p["name"]], i)
-	_planet_picker.select(Game.current_planet)
+		var p: Dictionary = all_planets[i]
+		_picker_ids.append(i)
+		_planet_picker.add_item("%s · %s" % [UniverseData.star_by_id(p["star"])["name"], p["name"]])
+	if Game.current_planet >= UniverseData.PLANETS.size() and Game.current_planet < all_planets.size():
+		var cp: Dictionary = all_planets[Game.current_planet]
+		_picker_ids.append(Game.current_planet)
+		_planet_picker.add_item("NASA · %s" % cp["name"])
+	var sel := _picker_ids.find(Game.current_planet)
+	_planet_picker.select(maxi(sel, 0))
 	_planet_picker.item_selected.connect(_on_planet_picked)
 	menu.add_child(_planet_picker)
 
@@ -111,9 +119,12 @@ func _build_ui() -> void:
 
 
 func _on_planet_picked(idx: int) -> void:
-	var p: Dictionary = UniverseData.PLANETS[idx]
+	if idx < 0 or idx >= _picker_ids.size():
+		return
+	var planet_id: int = _picker_ids[idx]
+	var p: Dictionary = UniverseData.planets()[planet_id]
 	Game.current_star = p["star"]
-	Game.current_planet = idx
+	Game.current_planet = planet_id
 	_update_planet_info()
 
 
