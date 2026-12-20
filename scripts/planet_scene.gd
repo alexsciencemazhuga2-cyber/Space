@@ -1,60 +1,116 @@
 extends Node3D
-## Сцена планеты: процедурный рельеф, биомы, ресурсы, выживание
-## (кислород, температура, радиация), крафт, взлёт обратно в космос.
+## Сцена планеты: процедурный рельеф по сид планеты, первое лицо с реальной
+## гравитацией и прыжками, выживание по атмосфере/температуре/радиации,
+## ресурсы, крафт, взлёт со стадийной ракетой.
 
 const TERRAIN_SIZE := 1200.0
 const TERRAIN_HEIGHT := 40.0
 const MOVE_SPEED := 9.0
+const EYE_HEIGHT := 1.7
 
 var _noise: FastNoiseLite
 var _player: Node3D
+var _lander_model: Node3D
 var _camera: Camera3D
 var _cam_yaw := 0.0
 var _cam_pitch := 0.35
+var _vy := 0.0
+var _first_person := true
 var _left_joy: TouchJoystick
 var _right_joy: TouchJoystick
 var _oxygen_bar: ProgressBar
 var _stats_label: Label
 var _message_label: Label
 var _message_time := 0.0
-var _resources: Array = []  # [{node: Node3D, kind: String}]
+var _resources: Array = []
 var _game_over := false
+var _gravity := 9.8
 
 
 func _ready() -> void:
 	var data := Game.planet()
-	Game.temperature = float(data["temp"])
-	Game.radiation = float(data["rad"])
+	Game.apply_planet_environment()
+	_gravity = 9.8 * float(data["gravity"])
 
-	_build_environment()
+	if not UniverseData.is_landable(data):
+		_game_over = true  # останавливает _process: сцены поверхности нет
+		_build_no_landing_ui(data)
+		return
+
+	_build_environment(data)
 	_build_terrain(int(data["seed"]))
 	_build_player()
 	_build_scatter(int(data["seed"]))
 	_build_ui(data)
 
 
-func _build_environment() -> void:
+func _build_no_landing_ui(data: Dictionary) -> void:
+	var world_env := SceneKit.space_environment()
+	add_child(world_env)
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	var l := Label.new()
+	l.text = "%s — %s\n\nТвёрдой поверхности нет: посадка невозможна.\nПланета остаётся объектом орбитального наблюдения." % [data["name"], data["desc"]]
+	l.position = Vector2(40, 40)
+	l.add_theme_font_size_override("font_size", 24)
+	layer.add_child(l)
+	var back := Button.new()
+	back.text = "Обратно на орбиту"
+	back.position = Vector2(40, 220)
+	back.custom_minimum_size = Vector2(260, 48)
+	back.pressed.connect(_on_back_orbit)
+	layer.add_child(back)
+	var menu := Button.new()
+	menu.text = "Меню"
+	menu.position = Vector2(40, 280)
+	menu.custom_minimum_size = Vector2(260, 48)
+	menu.pressed.connect(_on_menu)
+	layer.add_child(menu)
+
+
+func _on_back_orbit() -> void:
+	Game.launch_mode = "orbit"
+	get_tree().change_scene_to_file("res://scenes/flight.tscn")
+
+
+func _on_menu() -> void:
+	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+
+
+func _build_environment(data: Dictionary) -> void:
 	var env := Environment.new()
-	var sky := Sky.new()
-	var sky_mat := ProceduralSkyMaterial.new()
-	var data := Game.planet()
-	var base: Color = data["color"]
-	sky_mat.sky_top_color = base.darkened(0.5)
-	sky_mat.sky_horizon_color = base.lightened(0.35)
-	sky_mat.ground_bottom_color = Color(0.05, 0.05, 0.08)
-	sky_mat.ground_horizon_color = base.darkened(0.3)
-	sky_mat.sun_angle_max = 20.0
-	sky.sky_material = sky_mat
-	env.background_mode = Environment.BG_SKY
-	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.6
+	if float(data["pressure"]) < 0.05:
+		# Без атмосферы небо чёрное со звёздами.
+		var sky := Sky.new()
+		var sky_mat := ShaderMaterial.new()
+		sky_mat.shader = load("res://shaders/starfield.gdshader")
+		sky.sky_material = sky_mat
+		env.background_mode = Environment.BG_SKY
+		env.sky = sky
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env.ambient_light_color = Color(0.3, 0.3, 0.35)
+		env.ambient_light_energy = 0.25
+	else:
+		var sky := Sky.new()
+		var sky_mat := ProceduralSkyMaterial.new()
+		var base: Color = data["color"]
+		sky_mat.sky_top_color = base.darkened(0.5)
+		sky_mat.sky_horizon_color = base.lightened(0.35)
+		sky_mat.ground_bottom_color = Color(0.05, 0.05, 0.08)
+		sky_mat.ground_horizon_color = base.darkened(0.3)
+		sky_mat.sun_angle_max = 20.0
+		sky.sky_material = sky_mat
+		env.background_mode = Environment.BG_SKY
+		env.sky = sky
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		env.ambient_light_energy = 0.6
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.glow_enabled = Game.quality >= 1
 	env.ssao_enabled = Game.quality >= 2
-	env.fog_enabled = Game.quality >= 2
-	env.fog_light_color = base.lightened(0.3)
+	env.fog_enabled = Game.quality >= 2 and float(data["pressure"]) > 0.05
+	var fog_base: Color = data["color"]
+	env.fog_light_color = fog_base.lightened(0.3)
 	env.fog_density = 0.002
 	var we := WorldEnvironment.new()
 	we.environment = env
@@ -62,7 +118,7 @@ func _build_environment() -> void:
 
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-50, -30, 0)
-	sun.light_color = Color(1.0, 0.95, 0.85)
+	sun.light_color = Game.star()["color"]
 	sun.light_energy = 1.2
 	sun.shadow_enabled = Game.quality >= 1
 	add_child(sun)
@@ -83,17 +139,17 @@ func _build_terrain(seed_value: int) -> void:
 
 func _build_player() -> void:
 	_player = Node3D.new()
-	_player.name = "Lander"
-	var craft: Node3D = MeshFactory.make_rocket(Game.rocket_modules) if not Game.rocket_modules.is_empty() else MeshFactory.make_ship()
-	craft.scale = Vector3.ONE * 0.6
-	_player.add_child(craft)
+	_player.name = "Player"
+	_lander_model = RocketFactory.build(Game.rocket_design)
+	_lander_model.scale = Vector3.ONE * 0.4
+	_player.add_child(_lander_model)
 	_player.position = Vector3(0, _height(0, 0) + 1.0, 0)
 	add_child(_player)
 
 	_camera = Camera3D.new()
 	_camera.current = true
 	_camera.fov = 65.0
-	add_child(_camera)
+	_player.add_child(_camera)
 	_update_camera()
 
 
@@ -101,7 +157,7 @@ func _build_scatter(seed_value: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value * 7 + 3
 	var data := Game.planet()
-	var fertile := float(data["temp"]) > -40.0 and float(data["rad"]) < 2.5
+	var fertile: bool = float(data["temp_c"]) > -40.0 and float(data["pressure"]) > 0.5 and data["type"] == "rock"
 	for i in range(46):
 		var kind := "metal"
 		var node: Node3D
@@ -115,7 +171,7 @@ func _build_scatter(seed_value: int) -> void:
 			node = MeshFactory.make_crystal(rng.randi())
 		elif fertile:
 			kind = "tree"
-			node = MeshFactory.make_tree(rng.randi())
+			node = MeshFactory.make_tree(rng.randf_range(0, 100000))
 		else:
 			node = MeshInstance3D.new()
 			(node as MeshInstance3D).mesh = MeshFactory.rock(rng.randf_range(0.5, 1.2), rng.randi())
@@ -135,7 +191,7 @@ func _build_ui(data: Dictionary) -> void:
 	add_child(layer)
 
 	var title := Label.new()
-	title.text = "%s — %s" % [data["name"], data["type"]]
+	title.text = "%s — %s · звезда %s" % [data["name"], data["type"], Game.star()["name"]]
 	title.position = Vector2(16, 12)
 	title.add_theme_font_size_override("font_size", 22)
 	layer.add_child(title)
@@ -159,19 +215,21 @@ func _build_ui(data: Dictionary) -> void:
 	layer.add_child(_stats_label)
 
 	_message_label = Label.new()
-	_message_label.position = Vector2(16, 134)
+	_message_label.position = Vector2(16, 150)
 	_message_label.add_theme_font_size_override("font_size", 19)
 	_message_label.add_theme_color_override("font_color", Color(1.0, 0.9, 0.5))
 	layer.add_child(_message_label)
 
 	var buttons := VBoxContainer.new()
-	buttons.position = Vector2(16, 170)
+	buttons.position = Vector2(16, 186)
 	buttons.add_theme_constant_override("separation", 8)
 	layer.add_child(buttons)
 	buttons.add_child(_button("Собрать ресурс (рядом)", _collect_nearest))
 	buttons.add_child(_button("Заправить O2 (баллон)", _on_refill))
 	buttons.add_child(_button("Крафт O2 баллон (2 кристалла)", _on_craft_oxygen))
 	buttons.add_child(_button("Крафт топливо (3 металла)", _on_craft_fuel))
+	buttons.add_child(_button("Сменить вид (1L/3L)", _toggle_view))
+	buttons.add_child(_button("Прыжок", _jump))
 	buttons.add_child(_button("Взлёт в космос (1 топливо)", _take_off))
 	buttons.add_child(_button("Меню", func(): get_tree().change_scene_to_file("res://scenes/main_menu.tscn")))
 
@@ -190,7 +248,7 @@ func _build_ui(data: Dictionary) -> void:
 	move_hint.position = Vector2(70, 648 - 220)
 	layer.add_child(move_hint)
 	var cam_hint := Label.new()
-	cam_hint.text = "Камера"
+	cam_hint.text = "Обзор"
 	cam_hint.position = Vector2(1152 - 110, 648 - 220)
 	layer.add_child(cam_hint)
 
@@ -227,27 +285,49 @@ func _process(delta: float) -> void:
 		move.x += 1.0
 	move = move.limit_length(1.0)
 
-	# Движение относительно направления камеры.
-	var forward := Vector3(sin(_cam_yaw), 0, cos(_cam_yaw))
-	var right := Vector3(forward.z, 0, -forward.x)
+	var look: Vector2 = _right_joy.value if _right_joy != null else Vector2.ZERO
+	if Input.is_physical_key_pressed(KEY_LEFT):
+		look.x -= 1.0
+	if Input.is_physical_key_pressed(KEY_RIGHT):
+		look.x += 1.0
+	if Input.is_physical_key_pressed(KEY_UP):
+		look.y -= 1.0
+	if Input.is_physical_key_pressed(KEY_DOWN):
+		look.y += 1.0
+	_cam_yaw -= look.x * delta * 1.5
+	_cam_pitch = clampf(_cam_pitch + look.y * delta, -1.2, 1.2)
+
+	# Движение относительно обзора камеры.
+	var forward := Vector3(-sin(_cam_yaw), 0, -cos(_cam_yaw))
+	var right := Vector3(cos(_cam_yaw), 0, -sin(_cam_yaw))
 	_player.position += (forward * -move.y + right * move.x) * MOVE_SPEED * delta
 	_player.position.x = clampf(_player.position.x, -TERRAIN_SIZE * 0.45, TERRAIN_SIZE * 0.45)
 	_player.position.z = clampf(_player.position.z, -TERRAIN_SIZE * 0.45, TERRAIN_SIZE * 0.45)
-	_player.position.y = _height(_player.position.x, _player.position.z) + 1.0
 
-	var cam_move: Vector2 = _right_joy.value if _right_joy != null else Vector2.ZERO
-	_cam_yaw -= cam_move.x * delta * 1.5
-	_cam_pitch = clampf(_cam_pitch + cam_move.y * delta, -0.2, 1.2)
+	# Гравитация и прыжки по реальному g планеты.
+	_vy -= _gravity * delta
+	_player.position.y += _vy * delta
+	var ground := _height(_player.position.x, _player.position.z) + 1.0
+	if _player.position.y <= ground:
+		_player.position.y = ground
+		_vy = 0.0
+
+	if Input.is_physical_key_pressed(KEY_SPACE):
+		_jump()
+
 	_update_camera()
 
-	# Выживание: радиация ускоряет расход кислорода.
-	var drain := 0.25 + Game.radiation * 0.12
+	# Выживание: дыхательная атмосфера только у Земли.
+	var drain := Game.oxygen_drain_per_sec()
+	if Game.planet()["type"] == "lava":
+		drain = 5.0
 	Game.oxygen = maxf(0.0, Game.oxygen - drain * delta)
 	if Game.oxygen <= 0.0 and not _game_over:
 		_game_over = true
 		_message("Кислород кончился! Эвакуация на орбиту, O2 = 25%.")
 		Game.oxygen = 25.0
 		await get_tree().create_timer(2.5).timeout
+		Game.launch_mode = "orbit"
 		get_tree().change_scene_to_file("res://scenes/flight.tscn")
 
 	_update_hud()
@@ -258,20 +338,36 @@ func _process(delta: float) -> void:
 
 
 func _update_camera() -> void:
-	var offset := Vector3(
-		sin(_cam_yaw) * cos(_cam_pitch),
-		sin(_cam_pitch),
-		cos(_cam_yaw) * cos(_cam_pitch)
-	) * 14.0
-	_camera.position = _player.position + offset + Vector3(0, 2, 0)
-	_camera.look_at(_player.position + Vector3(0, 1, 0), Vector3.UP)
+	if _first_person:
+		_lander_model.visible = false
+		_camera.position = Vector3(0, EYE_HEIGHT, 0)
+		_camera.rotation = Vector3(_cam_pitch, _cam_yaw, 0)
+	else:
+		_lander_model.visible = true
+		var offset := Vector3(
+			sin(_cam_yaw) * cos(_cam_pitch),
+			sin(_cam_pitch),
+			cos(_cam_yaw) * cos(_cam_pitch)
+		) * 14.0
+		_camera.position = offset + Vector3(0, 2, 0)
+		_camera.look_at(_player.global_position + Vector3(0, 1, 0), Vector3.UP)
 
 
 func _update_hud() -> void:
 	_oxygen_bar.value = Game.oxygen
-	_stats_label.text = "O2: %d%%   T: %.0f°C   Радиация: %.1f мЗв/сут\nМеталл: %d   Кристалл: %d   Топливо: %d   O2 баллонов: %d" % [
-		int(Game.oxygen), Game.temperature, Game.radiation,
+	_stats_label.text = "O2: %d%%   T: %.0f°C   Радиация: %.1f мЗв/сут   g: %.2f\nМеталл: %d   Кристалл: %d   Топливо: %d   O2 баллонов: %d" % [
+		int(Game.oxygen), Game.temperature, Game.radiation, _gravity / 9.8,
 		Game.metal, Game.crystal, Game.fuel, Game.oxygen_canisters]
+
+
+func _toggle_view() -> void:
+	_first_person = not _first_person
+	_message("Вид: %s" % ("от первого лица" if _first_person else "орбитальный"))
+
+
+func _jump() -> void:
+	if _vy <= 0.01 and not _game_over:
+		_vy = 5.5 * sqrt(_gravity / 9.8)
 
 
 func _collect_nearest() -> void:
@@ -313,5 +409,6 @@ func _take_off() -> void:
 		_message("Нет топлива! Крафт: 3 металла -> 1 топливо.")
 		return
 	Game.fuel -= 1
+	Game.launch_mode = "launch"
 	Game.save_game()
 	get_tree().change_scene_to_file("res://scenes/flight.tscn")

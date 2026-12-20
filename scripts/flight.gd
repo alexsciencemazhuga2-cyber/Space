@@ -1,10 +1,10 @@
 extends Node3D
-## Сцена полёта: ньютоновская механика (тяга + гравитация планеты),
-## 6DoF-управление с джойстиков и клавиатуры, сканирование, посадка.
+## Сцена полёта: гравитация по реальным данным планеты (μ = g·R²),
+## стадийная физика ракеты (расход топлива, масса, отделение стадий),
+## факел двигателя и дым, сканирование, посадка, старт с поверхности.
 
-const PLANET_RADIUS := 600.0
-const MU := 3.0e6  # гравитационный параметр планеты (упрощённый Kepler)
-const MAX_THRUST := 30.0  # м/с² для корабля
+const BASE_RADIUS := 600.0
+const G_EARTH := 9.8
 
 var _craft: Node3D
 var _camera: Camera3D
@@ -12,114 +12,167 @@ var _velocity := Vector3.ZERO
 var _throttle := 0.0
 var _left_joy: TouchJoystick
 var _right_joy: TouchJoystick
+var _planet_node: Node3D
+var _planet_radius := BASE_RADIUS
+var _mu := 3.0e6
+var _sun: DirectionalLight3D
+
+var _has_rocket := false
+var _stage := 0
+var _fuel_kg := 0.0
+var _flame: MeshInstance3D
+var _smoke: CPUParticles3D
+
 var _info_label: Label
 var _speed_label: Label
 var _alt_label: Label
 var _throttle_label: Label
+var _rocket_label: Label
 var _message_label: Label
 var _message_time := 0.0
 var _scanned := false
 var _landed := false
 
-var _max_accel := MAX_THRUST
-var _has_rocket := false
-
 
 func _ready() -> void:
-	_has_rocket = not Game.rocket_modules.is_empty()
+	var data := Game.planet()
+	_planet_radius = BASE_RADIUS * float(data["radius"])
+	_mu = G_EARTH * float(data["gravity"]) * _planet_radius * _planet_radius
+	_has_rocket = not Game.rocket_design["stages"].is_empty()
 	if _has_rocket:
-		var total := Game.rocket_dry_mass() + Game.rocket_fuel_mass()
-		_max_accel = clampf(Game.rocket_thrust() / maxf(total, 1.0), 4.0, 60.0)
+		_stage = 0
+		_fuel_kg = RocketFactory.stage_fuel(Game.rocket_design["stages"][0])
 
 	var world_env := SceneKit.space_environment()
 	add_child(world_env)
 	Game.apply_quality(world_env)
-	var sun := SceneKit.sun()
-	sun.shadow_enabled = Game.quality >= 1
-	add_child(sun)
+	_sun = SceneKit.sun()
+	_sun.light_color = Game.star()["color"]
+	_sun.shadow_enabled = Game.quality >= 1
+	add_child(_sun)
+
+	var star_pos := SceneKit.sun_direction(_sun) * 6000.0
+	var star := SceneKit.star_node(Game.star(), 140.0)
+	star.position = star_pos
+	add_child(star)
 	add_child(SceneKit.nebula_field(8, 1500.0, 4000.0))
 
-	var planet_data := Game.planet()
-	var planet := SceneKit.planet_node(planet_data, PLANET_RADIUS, [24, 48, 64][Game.quality])
-	add_child(planet)
+	_planet_node = SceneKit.planet_node(data, _planet_radius, [24, 48, 64][Game.quality], SceneKit.sun_direction(_sun))
+	add_child(_planet_node)
 
 	_build_craft()
 	_build_camera()
 	_build_ui()
-
-	# Старт на расчётной околопланетной орбите.
-	var start := Vector3(0, 150, PLANET_RADIUS * 2.5)
-	_craft.position = start
-	var orbit_speed := sqrt(MU / start.length())
-	_velocity = Vector3(orbit_speed, 0, 0)
-	_craft.look_at(start + _velocity, Vector3.UP)
-	_message("Орбита %s. Тяга — правый джойстик вверх/вниз." % planet_data["name"])
+	_start()
 
 
 func _build_craft() -> void:
 	if _has_rocket:
-		_craft = MeshFactory.make_rocket(Game.rocket_modules)
+		_craft = Node3D.new()
+		var model := RocketFactory.build(Game.rocket_design)
+		model.rotation_degrees.x = -90.0  # нос +Y → вперёд -Z
+		_craft.add_child(model)
+		_build_engine_fx()
 	else:
 		_craft = MeshFactory.make_ship()
 	add_child(_craft)
 
 
+func _build_engine_fx() -> void:
+	_flame = MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.5
+	sphere.height = 1.0
+	_flame.mesh = sphere
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.albedo_color = Color(1.0, 0.6, 0.2, 0.85)
+	mat.emission_enabled = true
+	mat.emission = Color(1.0, 0.55, 0.15)
+	mat.emission_energy_multiplier = 5.0
+	_flame.material_override = mat
+	_flame.position = Vector3(0, 0, 1.6)
+	_craft.add_child(_flame)
+
+	_smoke = CPUParticles3D.new()
+	_smoke.amount = 48
+	_smoke.lifetime = 2.5
+	_smoke.direction = Vector3(0, 0, 1)
+	_smoke.spread = 18.0
+	_smoke.initial_velocity_min = 8.0
+	_smoke.initial_velocity_max = 22.0
+	_smoke.gravity = Vector3.ZERO
+	_smoke.scale_amount_min = 0.6
+	_smoke.scale_amount_max = 2.2
+	_smoke.color = Color(0.75, 0.75, 0.78, 0.45)
+	_smoke.position = Vector3(0, 0, 1.0)
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1, 1)
+	var smoke_mat := StandardMaterial3D.new()
+	smoke_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	smoke_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	smoke_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	smoke_mat.albedo_color = Color(1, 1, 1, 0.5)
+	quad.material = smoke_mat
+	_smoke.mesh = quad
+	_smoke.emitting = false
+	_craft.add_child(_smoke)
+
+
 func _build_camera() -> void:
 	_camera = Camera3D.new()
-	_camera.position = Vector3(0, 4, 16)
 	_camera.fov = 70.0
 	_camera.current = true
-	_craft.add_child(_camera)
+	add_child(_camera)
+	_update_camera()
+
+
+func _update_camera() -> void:
+	if _craft == null:
+		return
+	if Game.launch_mode == "launch":
+		_camera.position = _craft.position + Vector3(35, 12, 35)
+	else:
+		var height := 6.0
+		if _has_rocket:
+			height = RocketFactory.total_height(Game.rocket_design)
+		var dist := height * 0.8 + 12.0
+		_camera.position = _craft.position + _craft.global_transform.basis.z * dist + _craft.global_transform.basis.y * (height * 0.3 + 3.0)
+	_camera.look_at(_craft.position, Vector3.UP)
 
 
 func _build_ui() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
 
-	_info_label = Label.new()
-	_info_label.position = Vector2(16, 12)
-	_info_label.add_theme_font_size_override("font_size", 18)
-	layer.add_child(_info_label)
+	_info_label = _label(layer, Vector2(16, 12), 17)
+	_speed_label = _label(layer, Vector2(16, 36), 17)
+	_alt_label = _label(layer, Vector2(16, 60), 17)
+	_throttle_label = _label(layer, Vector2(16, 84), 17)
+	_rocket_label = _label(layer, Vector2(16, 108), 17)
 
-	_speed_label = Label.new()
-	_speed_label.position = Vector2(16, 40)
-	_speed_label.add_theme_font_size_override("font_size", 18)
-	layer.add_child(_speed_label)
-
-	_alt_label = Label.new()
-	_alt_label.position = Vector2(16, 68)
-	_alt_label.add_theme_font_size_override("font_size", 18)
-	layer.add_child(_alt_label)
-
-	_throttle_label = Label.new()
-	_throttle_label.position = Vector2(16, 96)
-	_throttle_label.add_theme_font_size_override("font_size", 18)
-	layer.add_child(_throttle_label)
-
-	_message_label = Label.new()
-	_message_label.position = Vector2(16, 130)
-	_message_label.add_theme_font_size_override("font_size", 20)
+	_message_label = _label(layer, Vector2(16, 136), 20)
 	_message_label.add_theme_color_override("font_color", Color(1.0, 0.9, 0.5))
-	layer.add_child(_message_label)
 
 	var buttons := HBoxContainer.new()
-	buttons.position = Vector2(16, 160)
+	buttons.position = Vector2(16, 166)
 	buttons.add_theme_constant_override("separation", 10)
 	layer.add_child(buttons)
 	buttons.add_child(_button("Скан", _scan))
+	buttons.add_child(_button("Стадия", _stage_up))
 	buttons.add_child(_button("Верстак", func(): get_tree().change_scene_to_file("res://scenes/workshop.tscn")))
 	buttons.add_child(_button("Меню", func(): get_tree().change_scene_to_file("res://scenes/main_menu.tscn")))
 
 	_left_joy = TouchJoystick.new()
 	_left_joy.position = Vector2(30, 648 - 190)
 	_left_joy.size = Vector2(160, 160)
-	_left_joy.name = "LeftJoystick"
 	layer.add_child(_left_joy)
 
 	_right_joy = TouchJoystick.new()
 	_right_joy.position = Vector2(1152 - 190, 648 - 190)
 	_right_joy.size = Vector2(160, 160)
-	_right_joy.name = "RightJoystick"
 	layer.add_child(_right_joy)
 
 	var left_hint := Label.new()
@@ -132,12 +185,38 @@ func _build_ui() -> void:
 	layer.add_child(right_hint)
 
 
+func _label(layer: CanvasLayer, pos: Vector2, font_size: int) -> Label:
+	var l := Label.new()
+	l.position = pos
+	l.add_theme_font_size_override("font_size", font_size)
+	layer.add_child(l)
+	return l
+
+
 func _button(text: String, action: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.custom_minimum_size = Vector2(110, 44)
 	b.pressed.connect(action)
 	return b
+
+
+func _start() -> void:
+	if Game.launch_mode == "launch" and UniverseData.is_landable(Game.planet()):
+		# Старт с поверхности: ракета вертикально, скорость ноль.
+		_craft.position = Vector3.UP * (_planet_radius + 2.0)
+		_craft.look_at(_craft.position + Vector3.UP, Vector3.RIGHT)
+		_velocity = Vector3.ZERO
+		_message("Старт с %s. Тяга вверх, затем гравитационный поворот." % Game.planet()["name"])
+	else:
+		Game.launch_mode = "orbit"
+		var start := Vector3(0, _planet_radius * 0.25, _planet_radius * 2.5)
+		_craft.position = start
+		var orbit_speed := sqrt(_mu / start.length())
+		_velocity = Vector3(orbit_speed, 0, 0)
+		_craft.look_at(start + _velocity, Vector3.UP)
+		_message("Орбита %s. Тяга — правый джойстик." % Game.planet()["name"])
+	_update_camera()
 
 
 func _message(text: String) -> void:
@@ -153,45 +232,131 @@ func _process(delta: float) -> void:
 	var joy_left: Vector2 = _left_joy.value if _left_joy != null else Vector2.ZERO
 	var joy_right: Vector2 = _right_joy.value if _right_joy != null else Vector2.ZERO
 
-	# 6DoF: тангаж/рысканье левым джойстиком, крен правым.
 	_craft.rotate_object_local(Vector3.RIGHT, -joy_left.y * 1.2 * delta)
 	_craft.rotate_object_local(Vector3.UP, -joy_left.x * 1.2 * delta)
 	_craft.rotate_object_local(Vector3.FORWARD, -joy_right.x * 1.5 * delta)
-
 	_throttle = clampf(_throttle - joy_right.y * delta * 0.7, 0.0, 1.0)
+
+	# Вращение планеты по реальной длине суток (0 — приливное захватывание).
+	var day_h := absf(float(Game.planet()["day_h"]))
+	if day_h > 0.01:
+		_planet_node.rotate_y(delta * clampf(24.0 / day_h, 0.02, 4.0) * 0.05)
 
 	var to_planet: Vector3 = -_craft.position
 	var distance := maxf(to_planet.length(), 1.0)
-	var gravity := to_planet.normalized() * (MU / (distance * distance))
-	var thrust_dir := -_craft.global_transform.basis.z
-	var thrust := thrust_dir * (_throttle * _max_accel)
+	var altitude := distance - _planet_radius
+	var gravity := to_planet.normalized() * (_mu / (distance * distance))
 
-	_velocity += (gravity + thrust) * delta
+	var thrust_dir := -_craft.global_transform.basis.z
+	var thrust := 0.0
+	var mass := 1.0
+	if _has_rocket:
+		mass = _current_mass()
+		var stages: Array = Game.rocket_design["stages"]
+		if _stage < stages.size() and _fuel_kg > 0.0:
+			thrust = RocketFactory.stage_thrust(stages[_stage]) * _throttle
+			var isp := lerpf(RocketFactory.ENG_ISP_SEA, RocketFactory.ENG_ISP_VAC, clampf(altitude / (_planet_radius * 0.1), 0.0, 1.0))
+			var burn := RocketFactory.stage_thrust(stages[_stage]) / (isp * RocketFactory.G0)
+			_fuel_kg = maxf(0.0, _fuel_kg - burn * _throttle * delta)
+			if _fuel_kg <= 0.0:
+				_message("Топливо стадии кончилось. Отделите стадию (кнопка «Стадия» / X).")
+		else:
+			_throttle = 0.0
+	else:
+		mass = 1000.0
+		thrust = _throttle * 30.0 * mass
+
+	var accel := gravity + thrust_dir * (thrust / mass)
+	_velocity += accel * delta
 	_craft.position += _velocity * delta
 
-	# Выживание в космосе: медленный расход кислорода.
 	Game.oxygen = maxf(0.0, Game.oxygen - delta * 0.05)
 	if Game.oxygen <= 0.0:
 		Game.oxygen = 30.0
-		_message("Аварийный запас кислорода! Нужен баллон с планеты.")
+		_message("Аварийный запас кислорода!")
 
-	var altitude := distance - PLANET_RADIUS
+	_update_fx(delta)
+	_update_camera()
+
 	var speed := _velocity.length()
 	if altitude < 3.0 and not _landed:
-		if speed < 30.0:
+		if not UniverseData.is_landable(Game.planet()):
+			_message("Газовый гигант — посадка невозможна.")
+			_craft.position = _craft.position.normalized() * (_planet_radius * 1.05)
+			_velocity = _velocity.bounce(to_planet.normalized()) * 0.5
+		elif speed < 30.0:
 			_land()
 		else:
 			_message("Жёсткая посадка! Сброс на орбиту, минус кислород.")
 			Game.oxygen = maxf(10.0, Game.oxygen - 20.0)
-			var start := _craft.position.normalized() * PLANET_RADIUS * 2.5
+			var start := _craft.position.normalized() * _planet_radius * 2.5
 			_craft.position = start
-			_velocity = start.normalized().cross(Vector3.UP).normalized() * sqrt(MU / start.length())
+			_velocity = start.normalized().cross(Vector3.UP).normalized() * sqrt(_mu / start.length())
 
 	_update_hud(altitude, speed)
 	if _message_time > 0.0:
 		_message_time -= delta
 		if _message_time <= 0.0:
 			_message_label.text = ""
+
+
+func _current_mass() -> float:
+	var design: Dictionary = Game.rocket_design
+	var stages: Array = design["stages"]
+	if _stage >= stages.size():
+		return RocketFactory.payload_mass(design)
+	var m := RocketFactory.payload_mass(design)
+	for j in range(_stage + 1, stages.size()):
+		m += RocketFactory.stage_wet(stages[j])
+	m += RocketFactory.stage_dry(stages[_stage]) + _fuel_kg
+	return m
+
+
+func _remaining_delta_v() -> float:
+	var design: Dictionary = Game.rocket_design
+	var stages: Array = design["stages"]
+	if stages.is_empty() or _stage >= stages.size():
+		return 0.0
+	var dv := 0.0
+	for j in range(_stage, stages.size()):
+		if j == _stage:
+			var m0 := RocketFactory.stage_dry(stages[j]) + _fuel_kg + RocketFactory.upper_wet(design, j)
+			var m1 := m0 - _fuel_kg
+			if _fuel_kg > 0.0 and m1 > 0.0:
+				dv += RocketFactory.ENG_ISP_VAC * RocketFactory.G0 * log(m0 / m1)
+		else:
+			dv += RocketFactory.stage_delta_v(design, j)
+	return dv
+
+
+func _update_fx(delta: float) -> void:
+	if _flame == null:
+		return
+	var active: bool = _throttle > 0.05 and _has_rocket and _stage < Game.rocket_design["stages"].size() and _fuel_kg > 0.0
+	_flame.visible = active
+	_smoke.emitting = active
+	if active:
+		var flicker := 0.8 + randf() * 0.5
+		_flame.scale = Vector3(flicker, flicker, 1.5 + _throttle * 3.0 * flicker)
+
+
+func _update_hud(altitude: float, speed: float) -> void:
+	var data := Game.planet()
+	var star := Game.star()
+	_info_label.text = "%s · %s · звезда %s (%.1f св. лет)" % [data["name"], data["type"], star["name"], star["ly"]]
+	_speed_label.text = "Скорость: %d м/с" % int(speed)
+	if altitude >= 1000.0:
+		_alt_label.text = "Высота: %d км   g: %.2f g   T: %.0f°C" % [int(altitude / 1000.0), float(data["gravity"]), float(data["temp_c"])]
+	else:
+		_alt_label.text = "Высота: %d м   g: %.2f g   T: %.0f°C" % [int(altitude), float(data["gravity"]), float(data["temp_c"])]
+	_throttle_label.text = "Тяга: %d%%   O2: %d%%   R⊕: %.2f   Год: %.0f сут" % [int(_throttle * 100.0), int(Game.oxygen), float(data["radius"]), float(data["year_d"])]
+	if _has_rocket:
+		var stages: Array = Game.rocket_design["stages"]
+		var stage_text := "Стадия %d/%d" % [mini(_stage + 1, stages.size()), stages.size()]
+		_rocket_label.text = "%s   Топливо: %d кг   Масса: %.1f т   ΔV остаток: %d м/с" % [
+			stage_text, int(_fuel_kg), _current_mass() / 1000.0, int(_remaining_delta_v())]
+	else:
+		_rocket_label.text = ""
 
 
 func _read_keyboard(delta: float) -> void:
@@ -220,27 +385,27 @@ func _read_keyboard(delta: float) -> void:
 		_throttle = maxf(0.0, _throttle - delta * 0.7)
 	if Input.is_physical_key_pressed(KEY_F):
 		_scan()
+	if Input.is_physical_key_pressed(KEY_X):
+		_stage_up()
 
 
-func _update_hud(altitude: float, speed: float) -> void:
-	var planet_data := Game.planet()
-	_info_label.text = "%s · %s" % [planet_data["name"], planet_data["type"]]
-	_speed_label.text = "Скорость: %d м/с" % int(speed)
-	if altitude >= 1000.0:
-		_alt_label.text = "Высота: %d км" % int(altitude / 1000.0)
+func _stage_up() -> void:
+	if not _has_rocket:
+		return
+	var stages: Array = Game.rocket_design["stages"]
+	if _stage + 1 < stages.size():
+		_stage += 1
+		_fuel_kg = RocketFactory.stage_fuel(stages[_stage])
+		_message("Стадия отделена. Активная стадия %d/%d." % [_stage + 1, stages.size()])
 	else:
-		_alt_label.text = "Высота: %d м" % int(altitude)
-	_throttle_label.text = "Тяга: %d%%   O2: %d%%" % [int(_throttle * 100.0), int(Game.oxygen)]
-	if _has_rocket:
-		_throttle_label.text += "   ΔV: %d м/с" % int(Game.rocket_delta_v())
+		_message("Все стадии отработаны.")
 
 
 func _scan() -> void:
 	if _scanned:
 		_message("Эта планета уже просканирована.")
 		return
-	var distance := _craft.position.length()
-	if distance > PLANET_RADIUS * 1.6:
+	if _craft.position.length() > _planet_radius * 1.6:
 		_message("Подлетите ближе к планете для сканирования.")
 		return
 	_scanned = true
@@ -258,7 +423,6 @@ func _scan() -> void:
 
 func _land() -> void:
 	_landed = true
-	Game.temperature = float(Game.planet()["temp"])
-	Game.radiation = float(Game.planet()["rad"])
+	Game.apply_planet_environment()
 	Game.save_game()
 	get_tree().change_scene_to_file("res://scenes/planet.tscn")

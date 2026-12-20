@@ -1,44 +1,10 @@
 extends Node
-## Глобальное состояние игры (Autoload "Game"): ресурсы, выживание,
-## конструкция ракеты, планеты, сохранения JSON и пресеты качества.
+## Глобальное состояние игры (Autoload "Game"): ресурсы, выживание по реальным
+## данным планеты, конструкция ракеты (стадии), сохранения JSON, пресеты качества.
 
 signal stats_changed
 
 const SAVE_PATH := "user://save.json"
-const G0 := 9.80665
-
-## Модули ракеты: масса (кг), стоимость в ресурсах, для двигателей — тяга (Н) и Isp (с).
-const MODULE_SPECS := {
-	"capsule": {"name": "Капсула экипажа", "mass": 500.0, "metal": 4, "crystal": 2},
-	"tank": {"name": "Бак топлива", "mass": 300.0, "fuel": 2000.0, "metal": 3, "crystal": 0},
-	"engine": {"name": "Двигатель", "mass": 200.0, "thrust": 120000.0, "isp": 320.0, "metal": 5, "crystal": 1},
-	"fins": {"name": "Стабилизаторы", "mass": 80.0, "metal": 2, "crystal": 0},
-}
-
-const MODULE_ORDER := ["capsule", "tank", "engine", "fins"]
-
-## Солнечная система + экзопланеты. temp °C, rad — фоновая радиация (мЗв/сут),
-## gravity в g, breathable — есть ли дыхательная атмосфера.
-const PLANETS := [
-	{"name": "Земля", "type": "Солнечная система", "temp": 15.0, "rad": 0.1, "gravity": 1.0,
-		"breathable": true, "rings": false, "color": Color(0.25, 0.45, 0.9), "seed": 11,
-		"desc": "Родной дом. Дышим, летаем, собираем ресурсы."},
-	{"name": "Марс", "type": "Солнечная система", "temp": -63.0, "rad": 0.6, "gravity": 0.38,
-		"breathable": false, "rings": false, "color": Color(0.75, 0.35, 0.2), "seed": 23,
-		"desc": "Холодно и пыльно. Нужны скафандр и запасы кислорода."},
-	{"name": "Сатурн", "type": "Солнечная система", "temp": -140.0, "rad": 0.3, "gravity": 1.07,
-		"breathable": false, "rings": true, "color": Color(0.85, 0.75, 0.5), "seed": 37,
-		"desc": "Газовый гигант с великолепными кольцами. Посадка невозможна."},
-	{"name": "TRAPPIST-1e", "type": "Экзопланета", "temp": 8.0, "rad": 1.8, "gravity": 0.92,
-		"breathable": false, "rings": false, "color": Color(0.55, 0.6, 0.75), "seed": 51,
-		"desc": "Каменная экзопланета в зоне обитаемости TRAPPIST-1. Высокая радиация."},
-	{"name": "Proxima b", "type": "Экзопланета", "temp": -39.0, "rad": 4.5, "gravity": 1.07,
-		"breathable": false, "rings": false, "color": Color(0.7, 0.4, 0.35), "seed": 67,
-		"desc": "Ближайшая экзопланета к Солнцу. Сильные вспышки красного карлика."},
-	{"name": "Kepler-452b", "type": "Экзопланета", "temp": -10.0, "rad": 0.9, "gravity": 1.11,
-		"breathable": false, "rings": false, "color": Color(0.4, 0.65, 0.55), "seed": 83,
-		"desc": "Супер-Земля в системе Kepler-452. Потенциально пригодна для колонизации."},
-]
 
 var metal := 6
 var crystal := 4
@@ -49,13 +15,68 @@ var oxygen := 100.0
 var temperature := 15.0
 var radiation := 0.1
 
-var rocket_modules: Array = []
-var current_planet := 0
-var quality := 1  # 0 = Low, 1 = Medium, 2 = High
+var current_star := "sun"
+var current_planet := 2  # индекс в UniverseData.PLANETS (Земля)
+var quality := 1         # 0 = Low, 1 = Medium, 2 = High
+var launch_mode := "orbit"  # "orbit" или "launch" (со поверхности)
+
+var rocket_design: Dictionary = {}
 
 
 func _ready() -> void:
+	if rocket_design.is_empty():
+		rocket_design = RocketFactory.new_design()
 	load_game()
+	# Отладочные аргументы запуска: -- --planet=5 --star=sun --launch
+	for arg in OS.get_cmdline_user_args():
+		if arg == "--launch":
+			launch_mode = "launch"
+		elif arg == "--orbit":
+			launch_mode = "orbit"
+		elif arg.begins_with("--planet="):
+			current_planet = int(arg.substr(9))
+		elif arg.begins_with("--star="):
+			current_star = arg.substr(7)
+
+
+func planet() -> Dictionary:
+	return UniverseData.PLANETS[current_planet]
+
+
+func star() -> Dictionary:
+	return UniverseData.star_by_id(planet()["star"])
+
+
+func set_target(star_id: String, planet_index: int) -> void:
+	current_star = star_id
+	current_planet = planet_index
+	launch_mode = "orbit"
+
+
+func planets_of_current_star() -> Array:
+	return UniverseData.planets_of_star(current_star)
+
+
+## Выживание по реальным данным: температура, радиация, потребность в O2.
+func apply_planet_environment() -> void:
+	var p := planet()
+	temperature = float(p["temp_c"])
+	var pressure := minf(float(p["pressure"]), 1.0)
+	radiation = 0.1 + (1.0 - pressure) * 0.7
+	if float(star()["temp_k"]) < 3600.0:
+		radiation += 1.5  # вспышки красных карликов
+	if p["type"] == "lava":
+		radiation += 2.0
+
+
+func is_breathable() -> bool:
+	return float(planet()["pressure"]) >= 0.8 and planet()["type"] == "rock" and current_planet == 2
+
+
+func oxygen_drain_per_sec() -> float:
+	if is_breathable():
+		return 0.0
+	return 0.25 + radiation * 0.12
 
 
 func add_resource(kind: String, amount: int) -> void:
@@ -67,90 +88,6 @@ func add_resource(kind: String, amount: int) -> void:
 	stats_changed.emit()
 
 
-func can_afford(cost: Dictionary) -> bool:
-	return metal >= int(cost.get("metal", 0)) and crystal >= int(cost.get("crystal", 0))
-
-
-func pay(cost: Dictionary) -> bool:
-	if not can_afford(cost):
-		return false
-	metal -= int(cost.get("metal", 0))
-	crystal -= int(cost.get("crystal", 0))
-	stats_changed.emit()
-	return true
-
-
-func add_module(type: String) -> bool:
-	var spec: Dictionary = MODULE_SPECS[type]
-	if not pay(spec):
-		return false
-	rocket_modules.append(type)
-	stats_changed.emit()
-	return true
-
-
-func remove_module(index: int) -> void:
-	if index < 0 or index >= rocket_modules.size():
-		return
-	var type: String = rocket_modules[index]
-	var spec: Dictionary = MODULE_SPECS[type]
-	metal += int(spec.get("metal", 0))
-	crystal += int(spec.get("crystal", 0))
-	rocket_modules.remove_at(index)
-	stats_changed.emit()
-
-
-## Полная сухая масса конструкции, кг.
-func rocket_dry_mass() -> float:
-	var m := 0.0
-	for t in rocket_modules:
-		m += float(MODULE_SPECS[t]["mass"])
-	return m
-
-
-## Запас топлива от всех баков, кг.
-func rocket_fuel_mass() -> float:
-	var fuel_kg := 0.0
-	for t in rocket_modules:
-		fuel_kg += float(MODULE_SPECS[t].get("fuel", 0.0))
-	return fuel_kg
-
-
-func rocket_thrust() -> float:
-	var thrust := 0.0
-	for t in rocket_modules:
-		thrust += float(MODULE_SPECS[t].get("thrust", 0.0))
-	return thrust
-
-
-func rocket_isp() -> float:
-	var isp := 0.0
-	var engines := 0
-	for t in rocket_modules:
-		if t == "engine":
-			isp += float(MODULE_SPECS[t]["isp"])
-			engines += 1
-	return isp / engines if engines > 0 else 0.0
-
-
-## Дельта-V по Циолковскому, м/с. multi-stage упрощённо: общий импульс.
-func rocket_delta_v() -> float:
-	var dry := rocket_dry_mass()
-	var prop := rocket_fuel_mass()
-	var isp := rocket_isp()
-	if dry <= 0.0 or prop <= 0.0 or isp <= 0.0:
-		return 0.0
-	return isp * G0 * log((dry + prop) / dry)
-
-
-func rocket_twr() -> float:
-	var weight := (rocket_dry_mass() + rocket_fuel_mass()) * G0
-	if weight <= 0.0:
-		return 0.0
-	return rocket_thrust() / weight
-
-
-## Крафт: кислородный баллон из кристаллов, топливо из металла.
 func craft(item: String) -> bool:
 	match item:
 		"oxygen":
@@ -186,7 +123,6 @@ func quality_name() -> String:
 	return ["Низкое", "Среднее", "Высокое"][quality]
 
 
-## Применяет пресет качества к WorldEnvironment и вьюпорту.
 func apply_quality(env: WorldEnvironment) -> void:
 	var vp := get_viewport()
 	if vp != null:
@@ -199,15 +135,12 @@ func apply_quality(env: WorldEnvironment) -> void:
 	e.fog_enabled = quality >= 2
 
 
-func planet() -> Dictionary:
-	return PLANETS[current_planet]
-
-
 func save_game() -> void:
 	var data := {
 		"metal": metal, "crystal": crystal, "fuel": fuel,
 		"oxygen_canisters": oxygen_canisters, "oxygen": oxygen,
-		"rocket_modules": rocket_modules, "current_planet": current_planet,
+		"rocket_design": rocket_design,
+		"current_star": current_star, "current_planet": current_planet,
 		"quality": quality,
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
@@ -229,12 +162,14 @@ func load_game() -> void:
 	fuel = int(parsed.get("fuel", fuel))
 	oxygen_canisters = int(parsed.get("oxygen_canisters", oxygen_canisters))
 	oxygen = float(parsed.get("oxygen", oxygen))
+	current_star = str(parsed.get("current_star", current_star))
 	current_planet = int(parsed.get("current_planet", current_planet))
 	quality = int(parsed.get("quality", quality))
-	rocket_modules.clear()
-	for t in parsed.get("rocket_modules", []):
-		if MODULE_SPECS.has(t):
-			rocket_modules.append(t)
+	if current_planet < 0 or current_planet >= UniverseData.PLANETS.size():
+		current_planet = 2
+	var design = parsed.get("rocket_design", null)
+	if typeof(design) == TYPE_DICTIONARY and design.has("stages") and not design["stages"].is_empty():
+		rocket_design = design
 
 
 func reset_progress() -> void:
@@ -243,7 +178,8 @@ func reset_progress() -> void:
 	fuel = 2
 	oxygen_canisters = 1
 	oxygen = 100.0
-	rocket_modules.clear()
-	current_planet = 0
+	current_star = "sun"
+	current_planet = 2
+	rocket_design = RocketFactory.new_design()
 	save_game()
 	stats_changed.emit()
