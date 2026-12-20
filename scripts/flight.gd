@@ -126,7 +126,7 @@ func _build_engine_fx() -> void:
 
 func _build_camera() -> void:
 	_camera = Camera3D.new()
-	_camera.fov = 70.0
+	_camera.fov = 60.0
 	_camera.current = true
 	add_child(_camera)
 	_update_camera()
@@ -136,12 +136,12 @@ func _update_camera() -> void:
 	if _craft == null:
 		return
 	if Game.launch_mode == "launch":
-		_camera.position = _craft.position + Vector3(35, 12, 35)
+		_camera.position = _craft.position + Vector3(18, 8, 18)
 	else:
 		var height := 6.0
 		if _has_rocket:
 			height = RocketFactory.total_height(Game.rocket_design)
-		var dist := height * 0.8 + 12.0
+		var dist := height * 0.6 + 8.0
 		_camera.position = _craft.position + _craft.global_transform.basis.z * dist + _craft.global_transform.basis.y * (height * 0.3 + 3.0)
 	_camera.look_at(_craft.position, Vector3.UP)
 

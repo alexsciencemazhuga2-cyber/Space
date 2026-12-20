@@ -163,11 +163,27 @@ static func get_parts(design: Dictionary) -> Array:
 	return parts
 
 
+static func bell_mesh() -> ArrayMesh:
+	var profile := PackedVector2Array([
+		Vector2(0.5, 0.0), Vector2(0.44, 0.25), Vector2(0.36, 0.5),
+		Vector2(0.28, 0.75), Vector2(0.22, 1.0), Vector2(0.18, 1.2)])
+	return MeshFactory.lathe(profile, 20)
+
+
+static func nose_mesh() -> ArrayMesh:
+	var profile := PackedVector2Array()
+	var steps := 12
+	for i in range(steps + 1):
+		var t := float(i) / steps
+		profile.append(Vector2(0.7 * sqrt(maxf(0.0, 1.0 - t * t)), t))
+	return MeshFactory.lathe(profile, 24)
+
+
 static func build(design: Dictionary) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Rocket"
-	var body_mat := MeshFactory.material(Color(0.82, 0.84, 0.88), 0.6, 0.35)
-	var dark_mat := MeshFactory.material(Color(0.25, 0.25, 0.3), 0.8, 0.3)
+	var body_mat := MeshFactory.material(Color(0.92, 0.92, 0.94), 0.1, 0.4)
+	var dark_mat := MeshFactory.material(Color(0.22, 0.22, 0.25), 0.9, 0.25)
 	var accent_mat := MeshFactory.material(Color(0.85, 0.35, 0.2), 0.3, 0.5)
 	var stage_colors := [Color(0.85, 0.35, 0.2), Color(0.2, 0.5, 0.85), Color(0.85, 0.7, 0.2), Color(0.5, 0.8, 0.4)]
 	var parts := get_parts(design)
@@ -184,9 +200,9 @@ static func build(design: Dictionary) -> Node3D:
 				var count: int = p["count"]
 				for k in range(count):
 					var bell := MeshInstance3D.new()
-					bell.mesh = MeshFactory.cone(0.42, h, 16)
+					bell.mesh = bell_mesh()
 					bell.material_override = dark_mat
-					bell.position = Vector3((k - (count - 1) * 0.5) * 0.85, y, 0)
+					bell.position = Vector3((k - (count - 1) * 0.5) * 0.85, y - h * 0.5, 0)
 					root.add_child(bell)
 			"tank":
 				var tank := MeshInstance3D.new()
@@ -212,9 +228,10 @@ static func build(design: Dictionary) -> Node3D:
 				bband.position = Vector3(x, y + 0.5, 0)
 				root.add_child(bband)
 				var bbell := MeshInstance3D.new()
-				bbell.mesh = MeshFactory.cone(0.3, 1.0, 12)
+				bbell.mesh = bell_mesh()
+				bbell.scale = Vector3.ONE * 0.7
 				bbell.material_override = dark_mat
-				bbell.position = Vector3(x, y - h * 0.5 + 0.5, 0)
+				bbell.position = Vector3(x, y - h * 0.5, 0)
 				root.add_child(bbell)
 			"fins":
 				for k in range(4):
@@ -232,9 +249,9 @@ static func build(design: Dictionary) -> Node3D:
 				cap.position = Vector3(0, y - 0.5, 0)
 				root.add_child(cap)
 				var top := MeshInstance3D.new()
-				top.mesh = MeshFactory.cone(0.7, 1.0, 20)
+				top.mesh = nose_mesh()
 				top.material_override = band_mat
-				top.position = Vector3(0, y + 0.5, 0)
+				top.position = Vector3(0, y, 0)
 				root.add_child(top)
 
 	# Реалистичные детали: трасса, межстадийные кольца, иллюминатор, надпись.

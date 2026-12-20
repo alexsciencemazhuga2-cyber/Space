@@ -1,11 +1,13 @@
 shader_type sky;
 
+// Глубокий чёрный космос: почти чёрный фон, плотные звёзды,
+// очень subtle Млечный Путь без розово-фиолетовых пятен.
 uniform float star_density = 220.0;
 uniform float star_threshold = 0.985;
-uniform vec4 space_color : source_color = vec4(0.005, 0.008, 0.02, 1.0);
-uniform vec4 nebula_a : source_color = vec4(0.25, 0.1, 0.4, 1.0);
-uniform vec4 nebula_b : source_color = vec4(0.05, 0.2, 0.35, 1.0);
-uniform float milky_way = 1.0;
+uniform vec4 space_color : source_color = vec4(0.001, 0.001, 0.002, 1.0);
+uniform vec4 nebula_a : source_color = vec4(0.03, 0.04, 0.07, 1.0);
+uniform vec4 nebula_b : source_color = vec4(0.02, 0.025, 0.045, 1.0);
+uniform float milky_way = 0.5;
 
 float hash13(vec3 p) {
 	p = fract(p * 0.1031);
@@ -46,18 +48,16 @@ float fbm(vec3 p) {
 void sky() {
 	vec3 dir = normalize(EYEDIR);
 
-	// Туманности и галактическая пыль.
+	// Очень subtle пыль, почти не видна — космос остаётся чёрным.
 	float n = fbm(dir * 3.0);
 	float band_dir = abs(dot(dir, normalize(vec3(0.35, 0.85, 0.25))));
 	float band = exp(-band_dir * band_dir * 18.0) * milky_way;
-	float dust = fbm(dir * 9.0);
 	vec3 neb = mix(nebula_b.rgb, nebula_a.rgb, n);
-	neb *= (0.25 + n * n * 1.6) * (0.35 + band * 1.5);
-	neb *= 0.6 + dust * 0.8;
+	neb *= (0.1 + n * 0.35) * (0.2 + band * 0.8);
 
 	vec3 col = space_color.rgb + neb;
 
-	// Звёзды: ячейки на сфере направления.
+	// Звёзды.
 	vec3 p = dir * star_density;
 	vec3 id = floor(p);
 	vec3 f = fract(p) - 0.5;
@@ -65,12 +65,11 @@ void sky() {
 	float star = step(star_threshold, h);
 	float core = smoothstep(0.42, 0.0, length(f));
 	float twinkle = 0.75 + 0.25 * sin(TIME * 2.0 + h * 100.0);
-	vec3 star_col = mix(vec3(0.7, 0.8, 1.0), vec3(1.0, 0.85, 0.6), hash13(id + 7.0));
+	vec3 star_col = mix(vec3(0.7, 0.8, 1.0), vec3(1.0, 0.9, 0.7), hash13(id + 7.0));
 	col += star_col * star * core * twinkle * 2.5;
 
-	// Плотная полоса Млечного Пути из мелких звёзд.
 	float gal_star = step(0.93, hash13(floor(dir * star_density * 2.3))) * band;
-	col += vec3(0.8, 0.85, 1.0) * gal_star * 0.35;
+	col += vec3(0.75, 0.8, 0.95) * gal_star * 0.25;
 
 	COLOR = col;
 }

@@ -135,30 +135,62 @@ static func cylinder(radius: float, height: float, segments: int, top_radius := 
 
 
 static func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, na: Vector3, nb: Vector3) -> void:
-	# a,b — низ; d,c — верх. Два треугольника (a,b,c) и (a,c,d).
-	st.set_normal(na)
-	st.set_uv(Vector2(0, 0))
-	st.add_vertex(a)
-	st.set_normal(nb)
-	st.set_uv(Vector2(1, 0))
-	st.add_vertex(b)
-	st.set_normal(nb)
-	st.set_uv(Vector2(1, 1))
-	st.add_vertex(c)
-	st.set_normal(na)
-	st.set_uv(Vector2(0, 0))
-	st.add_vertex(a)
-	st.set_normal(nb)
-	st.set_uv(Vector2(1, 1))
-	st.add_vertex(c)
-	st.set_normal(na)
-	st.set_uv(Vector2(0, 1))
-	st.add_vertex(d)
+	# a,b — низ (a0,a1); d,c — верх (a0,a1). Наружный winding: (a,d,c),(a,c,b).
+	_quad_vert(st, a, na, Vector2(0, 0))
+	_quad_vert(st, d, na, Vector2(0, 1))
+	_quad_vert(st, c, nb, Vector2(1, 1))
+	_quad_vert(st, a, na, Vector2(0, 0))
+	_quad_vert(st, c, nb, Vector2(1, 1))
+	_quad_vert(st, b, nb, Vector2(1, 0))
+
+
+static func _quad_vert(st: SurfaceTool, p: Vector3, n: Vector3, uv: Vector2) -> void:
+	st.set_normal(n)
+	st.set_uv(uv)
+	st.add_vertex(p)
 
 
 ## Конус вдоль Y: основание снизу, вершина сверху.
 static func cone(radius: float, height: float, segments: int) -> ArrayMesh:
 	return cylinder(radius, height, segments, 0.0)
+
+
+## Тело вращения по профилю (radius, y) снизу вверх — плавные сопла и обтекатели.
+static func lathe(profile: PackedVector2Array, segments: int) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(profile.size() - 1):
+		var r0 := profile[i].x
+		var y0 := profile[i].y
+		var r1 := profile[i + 1].x
+		var y1 := profile[i + 1].y
+		var dr := r1 - r0
+		var dy := y1 - y0
+		var nrm := Vector2(dy, -dr).normalized()
+		for s in range(segments):
+			var a0 := TAU * float(s) / segments
+			var a1 := TAU * float(s + 1) / segments
+			var p00 := Vector3(cos(a0) * r0, y0, sin(a0) * r0)
+			var p01 := Vector3(cos(a1) * r0, y0, sin(a1) * r0)
+			var p10 := Vector3(cos(a0) * r1, y1, sin(a0) * r1)
+			var p11 := Vector3(cos(a1) * r1, y1, sin(a1) * r1)
+			var n00 := Vector3(cos(a0) * nrm.x, nrm.y, sin(a0) * nrm.x).normalized()
+			var n01 := Vector3(cos(a1) * nrm.x, nrm.y, sin(a1) * nrm.x).normalized()
+			_lathe_tri(st, p00, p10, p11, n00, n00, n01)
+			_lathe_tri(st, p00, p11, p01, n00, n01, n01)
+	return st.commit()
+
+
+static func _lathe_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, na: Vector3, nb: Vector3, nc: Vector3) -> void:
+	st.set_normal(na)
+	st.set_uv(Vector2(0.5, 0.5))
+	st.add_vertex(a)
+	st.set_normal(nb)
+	st.set_uv(Vector2(0.5, 0.5))
+	st.add_vertex(b)
+	st.set_normal(nc)
+	st.set_uv(Vector2(0.5, 0.5))
+	st.add_vertex(c)
 
 
 static func box(size: Vector3) -> ArrayMesh:
@@ -283,6 +315,26 @@ static func _terrain_vertex(st: SurfaceTool, noise: FastNoiseLite, p: Vector3, h
 		c = land_low
 	st.set_color(c)
 	st.add_vertex(p)
+
+
+## Один чанк рельефа в глобальных координатах (для бесшовного мира).
+static func terrain_chunk(noise: FastNoiseLite, origin: Vector2, size: float, segments: int, height_scale: float, palette: Dictionary) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var step := size / segments
+	for i in range(segments):
+		for j in range(segments):
+			var x0 := origin.x + i * step
+			var z0 := origin.y + j * step
+			var x1 := x0 + step
+			var z1 := z0 + step
+			_terrain_vertex(st, noise, Vector3(x0, 0, z0), height_scale, palette)
+			_terrain_vertex(st, noise, Vector3(x0, 0, z1), height_scale, palette)
+			_terrain_vertex(st, noise, Vector3(x1, 0, z1), height_scale, palette)
+			_terrain_vertex(st, noise, Vector3(x0, 0, z0), height_scale, palette)
+			_terrain_vertex(st, noise, Vector3(x1, 0, z1), height_scale, palette)
+			_terrain_vertex(st, noise, Vector3(x1, 0, z0), height_scale, palette)
+	return st.commit()
 
 
 static func height_at(noise: FastNoiseLite, x: float, z: float, height_scale: float) -> float:

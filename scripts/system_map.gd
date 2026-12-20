@@ -123,6 +123,7 @@ func _build_orbit_lines() -> void:
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		mat.albedo_color = Color(0.6, 0.7, 0.9, 0.14)
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 		mi.material_override = mat
 		add_child(mi)
 

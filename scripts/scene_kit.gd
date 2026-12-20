@@ -163,9 +163,10 @@ static func nebula_field(count: int, min_distance: float, max_distance: float) -
 		quad.mesh = q
 		var mat := ShaderMaterial.new()
 		mat.shader = load("res://shaders/nebula.gdshader")
-		mat.set_shader_parameter("color_a", Color.from_hsv(rng.randf_range(0.55, 0.85), 0.6, 0.8))
-		mat.set_shader_parameter("color_b", Color.from_hsv(rng.randf_range(0.5, 0.65), 0.5, 0.7))
-		mat.set_shader_parameter("density", rng.randf_range(0.4, 0.9))
+		# Туманности почти незаметны: космос остаётся глубоко чёрным.
+		mat.set_shader_parameter("color_a", Color(0.04, 0.05, 0.09))
+		mat.set_shader_parameter("color_b", Color(0.02, 0.03, 0.06))
+		mat.set_shader_parameter("density", rng.randf_range(0.04, 0.12))
 		quad.material_override = mat
 		var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
 		quad.position = dir * rng.randf_range(min_distance, max_distance)

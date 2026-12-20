@@ -14,6 +14,7 @@ const SCRIPTS := [
 	"res://scripts/workshop.gd",
 	"res://scripts/galaxy_map.gd",
 	"res://scripts/system_map.gd",
+	"res://scripts/terrain_chunks.gd",
 ]
 const SCENES := [
 	"res://scenes/main_menu.tscn",

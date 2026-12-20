@@ -17,6 +17,11 @@ func _ready() -> void:
 	add_child(world_env)
 	Game.apply_quality(world_env)
 	add_child(SceneKit.sun())
+	var fill := DirectionalLight3D.new()
+	fill.rotation_degrees = Vector3(-20, 150, 0)
+	fill.light_energy = 0.7
+	fill.light_color = Color(0.8, 0.85, 1.0)
+	add_child(fill)
 	add_child(SceneKit.nebula_field(4, 400.0, 900.0))
 
 	_rocket_holder = Node3D.new()
@@ -129,7 +134,7 @@ func _rebuild() -> void:
 	com_label.position = Vector3(0, com, 0)
 	_com_marker.add_child(com_label)
 
-	_camera.look_at_from_position(Vector3(height * 0.9 + 6, height * 0.6 + 4, height * 0.9 + 8), Vector3(0, height * 0.5, 0), Vector3.UP)
+	_camera.look_at_from_position(Vector3(height * 0.35 + 3, height * 0.55 + 2, height * 0.35 + 4), Vector3(0, height * 0.5, 0), Vector3.UP)
 	_refresh_ui()
 
 
