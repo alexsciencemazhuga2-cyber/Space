@@ -112,8 +112,10 @@ void fragment() {
 		col = mix(col, ice.rgb, ice_mask);
 		float detail = fbm(dir * noise_scale * 18.0);
 		col *= 0.85 + detail * 0.3;
-		ROUGHNESS = roughness_value;
-		SPECULAR = 0.25;
+		// Океаны дают солнечный блик, суша — матовая.
+		float water = 1.0 - land_mask;
+		ROUGHNESS = mix(roughness_value, 0.22, water);
+		SPECULAR = mix(0.25, 0.6, water);
 	}
 
 	ALBEDO = col;

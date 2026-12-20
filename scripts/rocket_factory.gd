@@ -170,7 +170,8 @@ static func build(design: Dictionary) -> Node3D:
 	var dark_mat := MeshFactory.material(Color(0.25, 0.25, 0.3), 0.8, 0.3)
 	var accent_mat := MeshFactory.material(Color(0.85, 0.35, 0.2), 0.3, 0.5)
 	var stage_colors := [Color(0.85, 0.35, 0.2), Color(0.2, 0.5, 0.85), Color(0.85, 0.7, 0.2), Color(0.5, 0.8, 0.4)]
-	for p in get_parts(design):
+	var parts := get_parts(design)
+	for p in parts:
 		var kind: String = p["kind"]
 		var y: float = p["y"]
 		var h: float = p["h"]
@@ -235,4 +236,53 @@ static func build(design: Dictionary) -> Node3D:
 				top.material_override = band_mat
 				top.position = Vector3(0, y + 0.5, 0)
 				root.add_child(top)
+
+	# Реалистичные детали: трасса, межстадийные кольца, иллюминатор, надпись.
+	var tank_bottom := INF
+	var tank_top := -INF
+	var first_tank_y := 0.0
+	var has_tank := false
+	var has_capsule := false
+	var capsule_y := 0.0
+	var stage_base := {}
+	for p in parts:
+		var base_y: float = p["y"] - p["h"] * 0.5
+		var si: int = p["stage"]
+		if not stage_base.has(si) or base_y < stage_base[si]:
+			stage_base[si] = base_y
+		if p["kind"] == "tank":
+			if not has_tank:
+				first_tank_y = p["y"]
+			has_tank = true
+			tank_bottom = minf(tank_bottom, base_y)
+			tank_top = maxf(tank_top, p["y"] + p["h"] * 0.5)
+		if p["kind"] == "capsule":
+			has_capsule = true
+			capsule_y = p["y"]
+	if has_tank:
+		var raceway := MeshInstance3D.new()
+		raceway.mesh = MeshFactory.cylinder(0.05, tank_top - tank_bottom, 8)
+		raceway.material_override = dark_mat
+		raceway.position = Vector3(0.73, (tank_top + tank_bottom) * 0.5, 0)
+		root.add_child(raceway)
+		var decal := Label3D.new()
+		decal.text = "SPACE"
+		decal.font_size = 64
+		decal.pixel_size = 0.0035
+		decal.modulate = Color(0.12, 0.12, 0.15)
+		decal.position = Vector3(0, first_tank_y, 0.71)
+		root.add_child(decal)
+	for si in stage_base:
+		if si > 0:
+			var band := MeshInstance3D.new()
+			band.mesh = MeshFactory.cylinder(0.73, 0.3, 20)
+			band.material_override = dark_mat
+			band.position = Vector3(0, stage_base[si], 0)
+			root.add_child(band)
+	if has_capsule:
+		var window := MeshInstance3D.new()
+		window.mesh = MeshFactory.box(Vector3(0.25, 0.25, 0.1))
+		window.material_override = MeshFactory.emissive_material(Color(0.4, 0.7, 1.0), 2.0)
+		window.position = Vector3(0, capsule_y - 0.4, 0.68)
+		root.add_child(window)
 	return root

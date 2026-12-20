@@ -26,7 +26,13 @@ Mobile renderer, GDScript, кастомные шейдеры. Совместим
 
 ## Сцены
 
-- **Меню** — Сатурн с кольцами, каталог целей с реальными фактами.
+- **Меню «Mission Control»** — Земля с атмосферой, облаками и ночными
+  огнями, ракета на стартовом столе, стеклянная панель управления.
+- **Единая система** (`system.tscn`) — ВСЕ планеты каталога (6510)
+  обращаются вокруг одной звезды: орбитальное движение на GPU
+  (шейдер `orrery_planet`, MultiMesh + instance data), реальные периоды
+  обращения, логарифмические расстояния и размеры, фазы освещения,
+  атмосферные лимбы, орбитальные линии планет СС, поиск и фокус камеры.
 - **Карта вселенной** (`galaxy.tscn`) — процедурный Млечный Путь
   (спиральные рукава, балдж, 2.5–12 тыс. звёзд), **поиск по полному
   каталогу из 4877 звёзд**, галактики M31/M33/M51/M104;
@@ -46,7 +52,7 @@ Mobile renderer, GDScript, кастомные шейдеры. Совместим
 
 ```
 project.godot, export_presets.cfg
-scenes/      main_menu, flight, planet, workshop, galaxy
+scenes/      main_menu, flight, planet, workshop, galaxy, system
 scripts/     game_state (autoload), universe_data, mesh_factory,
              rocket_factory, scene_kit, touch_joystick,
              main_menu, flight, planet_scene, workshop, galaxy_map

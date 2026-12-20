@@ -13,6 +13,7 @@ const SCRIPTS := [
 	"res://scripts/planet_scene.gd",
 	"res://scripts/workshop.gd",
 	"res://scripts/galaxy_map.gd",
+	"res://scripts/system_map.gd",
 ]
 const SCENES := [
 	"res://scenes/main_menu.tscn",
@@ -20,6 +21,7 @@ const SCENES := [
 	"res://scenes/planet.tscn",
 	"res://scenes/workshop.tscn",
 	"res://scenes/galaxy.tscn",
+	"res://scenes/system.tscn",
 ]
 const SHADERS := [
 	"res://shaders/atmosphere.gdshader",
@@ -28,6 +30,7 @@ const SHADERS := [
 	"res://shaders/rings.gdshader",
 	"res://shaders/starfield.gdshader",
 	"res://shaders/nebula.gdshader",
+	"res://shaders/orrery_planet.gdshader",
 ]
 
 
