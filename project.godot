@@ -1,0 +1,32 @@
+; Engine configuration file.
+; Space - мобильная 3D-космическая песочница (Godot 4.3+).
+
+config_version=5
+
+[application]
+
+config/name="Space"
+config/description="Мобильная 3D-космическая песочница: 6DoF-полёт, планеты, выживание, сборка ракет."
+run/main_scene="res://scenes/main_menu.tscn"
+config/features=PackedStringArray("4.3", "Mobile")
+config/icon="res://icon.svg"
+
+[autoload]
+
+Game="*res://scripts/game_state.gd"
+
+[display]
+
+window/size/viewport_width=1152
+window/size/viewport_height=648
+window/stretch/mode="canvas_items"
+window/handheld/orientation=0
+
+[rendering]
+
+renderer/rendering_method="mobile"
+renderer/rendering_method.mobile="mobile"
+renderer/rendering_method.web="gl_compatibility"
+environment/defaults/default_clear_color=Color(0, 0, 0, 1)
+anti_aliasing/quality/msaa_3d=1
+textures/vram_compression/import_etc2_astc=true
